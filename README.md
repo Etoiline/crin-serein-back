@@ -2,6 +2,8 @@
 
 API FastAPI de Crin Serein, partagée par l'application web et l'application mobile.
 
+[Historique des changements](CHANGELOG.md) · [Instructions agent et validation](AGENTS.md)
+
 ## Responsabilités prévues
 
 - Inscription, connexion et gestion de la session utilisateur.

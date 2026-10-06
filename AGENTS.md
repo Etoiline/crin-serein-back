@@ -1,0 +1,60 @@
+# Instructions agent
+
+Ce fichier décrit les règles de documentation et de validation du dépôt `crin-serein-back`.
+
+## Contexte
+
+Les décisions retenues sont documentées dans `../crin-serein-doc/architecture.md`
+et `../crin-serein-doc/backend.md`, également disponibles dans le dépôt documentaire associé.
+Consulter ces documents et distinguer les choix déjà actés des points encore ouverts.
+
+## Documentation du code
+
+Pour chaque modification de code :
+
+1. Ajouter ou mettre à jour les commentaires utiles en français.
+2. Ajouter ou mettre à jour la documentation pertinente en français.
+3. Éviter les commentaires redondants qui répètent simplement le code.
+
+## Validation
+
+Quand l'utilisateur valide effectivement les changements en disant « je valide » :
+
+1. Mettre à jour `CHANGELOG.md` avec une entrée en anglais immédiatement sous
+   `# Changelog`, avant la première section de version s'il en existe une.
+   Ne pas ajouter de numéro de version ni de date et ne pas créer de titre `Unreleased`
+   ou `Non publié`.
+2. Résumer uniquement les changements qui viennent d'être validés, de manière concise.
+3. Stager les fichiers pertinents de ce dépôt avec `git add`, y compris le changelog.
+4. Créer immédiatement le commit avec un message en anglais commençant par un Gitmoji
+   adapté, sans se contenter de proposer le message.
+5. Ne pas pousser le commit. Un push nécessite une demande explicite de l'utilisateur.
+
+Une citation de cette expression pour discuter du processus n'est pas une validation.
+Préparer les modifications sans commit automatique tant qu'elles ne sont pas validées,
+sauf demande explicite de commit. Ne pas créer d'entrée en double ou de commit vide.
+Si plusieurs dépôts sont concernés, créer un commit distinct dans chaque dépôt modifié
+couvert par la validation.
+
+Les entrées du changelog et les messages de commit restent en anglais, concis et centrés
+sur les changements visibles ou importants pour le projet. Les versions applicatives
+ne sont pas incrémentées automatiquement lors d'une validation.
+
+## Création d'une release
+
+Ajouter un titre de version daté dans `CHANGELOG.md` uniquement lorsque l'utilisateur
+demande effectivement de créer une release.
+
+1. Si l'incrément n'est pas précisé, demander à l'utilisateur quoi incrémenter : `patch`,
+   `minor` ou `major`. Attendre sa réponse avant de modifier la version ou le changelog.
+   Ne pas choisir d'incrément par défaut.
+2. Identifier la version courante du projet. Si aucune version n'est déclarée,
+   demander la version initiale à l'utilisateur.
+3. Appliquer l'incrément demandé : `patch` augmente le correctif ; `minor` augmente
+   la version mineure et remet le correctif à zéro ; `major` augmente la version majeure
+   et remet les deux autres nombres à zéro. Synchroniser les fichiers portant la version.
+4. Ajouter le titre `## X.Y.Z - YYYY-MM-DD` sous `# Changelog`, au-dessus des entrées
+   ajoutées lors des validations, pour les regrouper dans cette release.
+5. Conserver les anciennes sections de release et leurs entrées sans les réécrire.
+
+La date est celle de la création de la release, dans le fuseau Europe/Paris.

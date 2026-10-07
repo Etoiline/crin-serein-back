@@ -69,6 +69,24 @@ Le guide détaillé de développement et de configuration se trouve dans
 Le détail des droits, des secrets et de TLS est documenté dans
 `crin-serein-doc/guides/securiser-postgresql.md`.
 
+## Vérifications automatiques
+
+Le workflow [backend](.github/workflows/ci.yml) exécute les tests hors PostgreSQL, Ruff
+et Mypy sur chaque push et pull request, avec Python 3.13 et Poetry 2.5.1.
+Un second job construit les images Docker et teste Alembic, les permissions PostgreSQL
+et TLS dans une pile neuve. Les dépendances restent installées depuis `poetry.lock`.
+
+```powershell
+# Reproduire le job Docker dans une copie temporaire, sans utiliser les secrets ou services locaux.
+python scripts/verify_ci.py
+```
+
+Docker doit utiliser des conteneurs Linux avec Compose 2.24.4 ou supérieur. Le script
+retire les ports et montages de sources avec [compose.ci.yaml](compose.ci.yaml), vérifie
+l'isolation avant toute création, puis nettoie les seules ressources du projet temporaire.
+Le fonctionnement détaillé et les contrôles à confirmer sur GitHub sont décrits dans
+le [guide commun](https://github.com/Etoiline/crin-serein-doc/blob/dev/guides/verifications-github-actions.md).
+
 ## Dépôts associés
 
 - [Application web](https://github.com/Etoiline/crin-serein-front)

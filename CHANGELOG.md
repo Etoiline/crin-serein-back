@@ -1,5 +1,7 @@
 # Changelog
 
+- Automate backend checks with GitHub Actions and isolated Docker, Alembic, PostgreSQL permission, and TLS tests.
+
 ## 0.1.0 - 2026-10-07
 
 - Initialize the FastAPI backend with Docker Compose, PostgreSQL, Alembic migrations, locked dependencies, and health endpoints.

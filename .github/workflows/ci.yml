@@ -1,0 +1,80 @@
+# Vérifier le backend à chaque push et pull request, sans publication ni déploiement.
+name: Vérifications backend
+
+on:
+  push:
+  pull_request:
+
+# Le jeton sert uniquement à récupérer les sources, y compris pour les PR de forks.
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  quality:
+    name: Pytest, Ruff et Mypy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      POETRY_NO_INTERACTION: "1"
+      POETRY_VIRTUALENVS_IN_PROJECT: "true"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Récupérer les sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # Version 7.0.1 figée.
+        with:
+          persist-credentials: false
+
+      - name: Installer Python 3.13
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # Version 7.0.0 figée.
+        with:
+          python-version: "3.13"
+
+      - name: Installer Poetry 2.5.1
+        # Isoler Poetry pour que la synchronisation du projet ne supprime pas son propre outil.
+        run: |
+          python -m venv "$RUNNER_TEMP/poetry"
+          "$RUNNER_TEMP/poetry/bin/python" -m pip install "poetry==2.5.1"
+          echo "$RUNNER_TEMP/poetry/bin" >> "$GITHUB_PATH"
+
+      - name: Vérifier et installer le verrou
+        # La synchronisation installe aussi les outils de test, sans recalculer les versions.
+        run: |
+          poetry check --lock
+          poetry sync --with dev --no-root --no-ansi
+
+      - name: Contrôler le style et le formatage
+        run: |
+          poetry run ruff check src tests scripts
+          poetry run ruff format --check src tests scripts
+
+      - name: Contrôler les types
+        run: poetry run mypy
+
+      - name: Tester sans PostgreSQL
+        # Les vrais tests SQL sont exécutés séparément dans la pile Docker temporaire.
+        run: poetry run python -m pytest -m "not postgres" --strict-markers
+
+  docker-postgres:
+    name: Docker, Alembic et PostgreSQL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: Récupérer les sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # Version 7.0.1 figée.
+        with:
+          persist-credentials: false
+
+      - name: Vérifier les images, les migrations, les permissions et TLS
+        # Le script crée une copie et un projet uniques, puis nettoie leurs seules ressources.
+        run: python3 scripts/verify_ci.py

@@ -1,0 +1,36 @@
+# Compléter compose.yaml uniquement dans la copie temporaire créée par scripts/verify_ci.py.
+# Les images, réseaux et volumes portent le nom unique du projet fourni avec --project-name.
+services:
+  db:
+    image: ${COMPOSE_PROJECT_NAME}-postgres:ci
+
+  db-bootstrap:
+    image: ${COMPOSE_PROJECT_NAME}-runtime:ci
+
+  migrations:
+    image: ${COMPOSE_PROJECT_NAME}-runtime:ci
+    # Exécuter les migrations réellement embarquées dans l'image construite.
+    volumes: !reset []
+
+  api:
+    image: ${COMPOSE_PROJECT_NAME}-development:ci
+    # Aucun port hôte ni montage de sources ne doit masquer un problème de build.
+    ports: !reset []
+    volumes: !reset []
+    command:
+      - uvicorn
+      - crin_serein.main:create_app
+      - --factory
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+
+  database-tests:
+    image: ${COMPOSE_PROJECT_NAME}-development:ci
+    volumes: !reset []
+    # Sélectionner tous les tests d'intégration marqués, y compris les ajouts futurs.
+    command: ["python", "-m", "pytest", "-m", "postgres", "--strict-markers", "-q"]
+
+  init-local:
+    image: ${COMPOSE_PROJECT_NAME}-development:ci

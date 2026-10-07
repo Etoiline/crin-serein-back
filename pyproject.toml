@@ -1,6 +1,13 @@
 # Décrire le projet et verrouiller ses dépendances avec Poetry.
+[project]
+name = "crin-serein-back"
+# Version applicative, synchronisée avec crin_serein.__version__ lors des releases.
+version = "0.1.0"
+# Les exigences Python et les dépendances restent définies dans les sections Poetry.
+dynamic = ["dependencies", "requires-python"]
+
 [tool.poetry]
-# Le socle gère ses dépendances sans déclarer de version applicative avant une release.
+# Gérer les dépendances sans installer le socle comme une distribution Python.
 package-mode = false
 
 [tool.poetry.dependencies]

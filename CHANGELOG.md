@@ -1,5 +1,7 @@
 # Changelog
 
+## 0.1.0 - 2026-10-07
+
 - Initialize the FastAPI backend with Docker Compose, PostgreSQL, Alembic migrations, locked dependencies, and health endpoints.
 - Secure database access with verified TLS, separate API and migration roles, isolated secrets, and a private network.
 - Add configuration, health, SQL permission, and TLS tests, and require French comments in source and configuration files.

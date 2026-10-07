@@ -62,3 +62,7 @@ demande effectivement de créer une release.
 5. Conserver les anciennes sections de release et leurs entrées sans les réécrire.
 
 La date est celle de la création de la release, dans le fuseau Europe/Paris.
+
+La version applicative est déclarée dans `[project].version` de `pyproject.toml`.
+La synchroniser avec `__version__` dans `src/crin_serein/__init__.py` et `README.md` ;
+FastAPI expose cette même version dans la documentation OpenAPI.

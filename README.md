@@ -2,6 +2,9 @@
 
 API FastAPI de Crin Serein, partagée par l'application web et l'application mobile.
 
+Version de l'API : `0.1.0`, déclarée dans `pyproject.toml` et synchronisée avec
+`crin_serein.__version__`, utilisé par la documentation OpenAPI.
+
 [Historique des changements](CHANGELOG.md) · [Instructions agent et validation](AGENTS.md)
 
 ## Responsabilités prévues

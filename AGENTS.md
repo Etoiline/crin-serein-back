@@ -8,13 +8,17 @@ Les décisions retenues sont documentées dans `../crin-serein-doc/architecture.
 et `../crin-serein-doc/backend.md`, également disponibles dans le dépôt documentaire associé.
 Consulter ces documents et distinguer les choix déjà actés des points encore ouverts.
 
-## Documentation du code
+## Commentaires et documentation
 
-Pour chaque modification de code :
+Pour chaque fichier créé ou modifié dans le socle :
 
-1. Ajouter ou mettre à jour les commentaires utiles en français.
-2. Ajouter ou mettre à jour la documentation pertinente en français.
-3. Éviter les commentaires redondants qui répètent simplement le code.
+1. Commenter tous les fichiers de code et de configuration en français, y compris Docker,
+   Compose, les paramètres d'environnement, les migrations et les tests.
+2. Expliquer le rôle du fichier avec une docstring ou un commentaire adapté à son format,
+   puis commenter les intentions et les comportements non évidents.
+3. Ajouter ou mettre à jour la documentation pertinente en français.
+4. Éviter les commentaires redondants qui répètent simplement le code. Les données générées
+   du verrou de dépendances restent gérées par Poetry ; son en-tête explique son rôle.
 
 ## Validation
 

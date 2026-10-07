@@ -1,22 +1,31 @@
+# Environnements Python propres à la machine et caches de développement.
 .venv/
 venv/
 __pycache__/
 *.py[cod]
+# Métadonnées générées, résultats de tests et fichiers de distribution.
 *.egg-info/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.cache/
+.tmp/
 .coverage
 htmlcov/
 dist/
 build/
+# Les secrets locaux restent hors du dépôt ; seul l'exemple fictif est versionné.
 .env
 .env.*
 !.env.example
+# Mots de passe et clés privées générés localement, jamais versionnés.
+.secrets/
+# Données locales et journaux produits pendant les essais.
 *.sqlite
 *.sqlite3
 *.db
 *.log
+# Fichiers propres aux éditeurs et au système d'exploitation.
 .idea/
 .DS_Store
 Thumbs.db

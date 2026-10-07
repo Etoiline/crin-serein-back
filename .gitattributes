@@ -1,3 +1,4 @@
+# Garder des fins de ligne LF pour les fichiers partagés entre Windows et Docker Linux.
 * text=auto eol=lf
 *.bat text eol=crlf
 *.cmd text eol=crlf

@@ -1,0 +1,1 @@
+"""Configuration commune du backend."""

@@ -1,0 +1,188 @@
+# Relier l'API et PostgreSQL par TLS sur un réseau privé, avec des secrets par service.
+name: crin-serein
+
+services:
+  db:
+    build:
+      context: .
+      dockerfile: docker/postgres/Dockerfile
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-crin_serein}
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:-crin_serein_admin}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_admin_password
+    secrets:
+      - postgres_admin_password
+      - postgres_server_cert
+      - postgres_server_key
+    volumes:
+      # Conserver le volume existant et les données lors de la séparation des comptes.
+      - postgres_data:/var/lib/postgresql
+    networks:
+      - database
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  db-bootstrap:
+    build:
+      context: .
+      target: runtime
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-crin_serein}
+      POSTGRES_ADMIN_USER: ${POSTGRES_ADMIN_USER:-crin_serein_admin}
+      POSTGRES_MIGRATION_USER: ${POSTGRES_MIGRATION_USER:-crin_serein_migrations}
+      POSTGRES_USER: ${POSTGRES_USER:-crin_serein_app}
+    secrets:
+      # Ce service ponctuel est le seul à disposer des trois mots de passe.
+      - postgres_admin_password
+      - postgres_migration_password
+      - postgres_app_password
+      - postgres_ca
+    command: ["python", "scripts/provision_database.py"]
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - database
+
+  migrations:
+    build:
+      context: .
+      target: runtime
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-crin_serein}
+      POSTGRES_USER: ${POSTGRES_MIGRATION_USER:-crin_serein_migrations}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_migration_password
+      POSTGRES_SSLROOTCERT: /run/secrets/postgres_ca
+      POSTGRES_SSLMODE: verify-full
+    secrets:
+      - postgres_migration_password
+      - postgres_ca
+    volumes:
+      # Les migrations locales restent modifiables sans donner leurs secrets à l'API.
+      - ./src:/app/src:ro
+      - ./alembic:/app/alembic:ro
+      - ./alembic.ini:/app/alembic.ini:ro
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db-bootstrap:
+        condition: service_completed_successfully
+    networks:
+      - database
+
+  api:
+    build:
+      context: .
+      target: development
+    environment:
+      # Énumérer les paramètres évite de transmettre le .env complet au processus API.
+      APP_NAME: ${APP_NAME:-Crin Serein API}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-crin_serein}
+      POSTGRES_USER: ${POSTGRES_USER:-crin_serein_app}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_app_password
+      POSTGRES_SSLROOTCERT: /run/secrets/postgres_ca
+      POSTGRES_SSLMODE: verify-full
+    secrets:
+      - postgres_app_password
+      - postgres_ca
+    ports:
+      - "${API_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8001}:8000"
+    depends_on:
+      migrations:
+        condition: service_completed_successfully
+    volumes:
+      # Seuls les sources et outils locaux sont montés, sans répertoire de secrets.
+      - ./src:/app/src:ro
+      - ./tests:/app/tests:ro
+      - ./scripts:/app/scripts:ro
+      - ./pyproject.toml:/app/pyproject.toml:ro
+      - ./.env.example:/app/.env.example:ro
+    command: ["uvicorn", "crin_serein.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "/app/src"]
+    networks:
+      - api
+      - database
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3).close()"
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  database-tests:
+    # Vérifier les deux rôles sans jamais monter le secret administrateur dans les tests.
+    profiles: ["tools"]
+    build:
+      context: .
+      target: development
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-crin_serein}
+      POSTGRES_USER: ${POSTGRES_MIGRATION_USER:-crin_serein_migrations}
+      POSTGRES_APP_USER: ${POSTGRES_USER:-crin_serein_app}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_migration_password
+      POSTGRES_SSLROOTCERT: /run/secrets/postgres_ca
+      POSTGRES_SECURITY_TESTS: "1"
+    secrets:
+      - postgres_migration_password
+      - postgres_app_password
+      - postgres_ca
+    volumes:
+      - ./src:/app/src:ro
+      - ./tests:/app/tests:ro
+      - ./scripts:/app/scripts:ro
+      - ./.env.example:/app/.env.example:ro
+      - ./pyproject.toml:/app/pyproject.toml:ro
+    command: ["python", "-m", "pytest", "tests/test_database_security.py", "-q"]
+    depends_on:
+      migrations:
+        condition: service_completed_successfully
+    networks:
+      - database
+
+  init-local:
+    # Outil à lancer explicitement avant le premier démarrage ; jamais un service de production.
+    profiles: ["tools"]
+    build:
+      context: .
+      target: development
+    command: ["python", "scripts/initialize_local.py", "--directory", "/workspace"]
+    volumes:
+      - .:/workspace
+    network_mode: none
+
+networks:
+  api:
+  database:
+    # Les services de base et de migration ne disposent pas de sortie réseau externe.
+    internal: true
+
+secrets:
+  postgres_admin_password:
+    file: ./.secrets/postgres_admin_password
+  postgres_migration_password:
+    file: ./.secrets/postgres_migration_password
+  postgres_app_password:
+    file: ./.secrets/postgres_app_password
+  postgres_ca:
+    file: ./.secrets/postgres_ca.crt
+  postgres_server_cert:
+    file: ./.secrets/postgres_server.crt
+  postgres_server_key:
+    file: ./.secrets/postgres_server.key
+
+volumes:
+  postgres_data:

@@ -1,0 +1,5 @@
+# Publication facultative sur la boucle locale pour un client SQL ou l'API lancée sous Windows.
+services:
+  db:
+    ports:
+      - "127.0.0.1:${DB_PORT:-5434}:5432"

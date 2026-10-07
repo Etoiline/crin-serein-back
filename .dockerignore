@@ -1,0 +1,16 @@
+# Exclure du contexte Docker les environnements locaux, les caches et les secrets.
+.git
+.venv
+.cache
+.tmp
+__pycache__
+*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
+htmlcov
+.env
+.env.*
+# Aucun mot de passe ou certificat privé local ne doit entrer dans une image.
+.secrets

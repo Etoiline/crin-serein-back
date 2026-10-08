@@ -1,4 +1,8 @@
-# Relier l'API et PostgreSQL par TLS sur un réseau privé, avec des secrets par service.
+# Définir la pile locale et l'ordre des préparations avant ouverture de l'API.
+# PostgreSQL sain -> préparation des rôles -> migrations réussies -> API.
+# La liaison SQL utilise TLS vérifié sur un réseau interne ; les mots de passe
+# sont montés uniquement dans les services qui en ont besoin. Les overlays ajoutent
+# explicitement une boîte email locale, un fournisseur SMTP ou la pile CI isolée.
 name: crin-serein
 
 services:
@@ -84,6 +88,30 @@ services:
     environment:
       # Énumérer les paramètres évite de transmettre le .env complet au processus API.
       APP_NAME: ${APP_NAME:-Crin Serein API}
+      # Le mode et les origines sont vérifiés au démarrage. L'origine canonique
+      # fournit les liens email ; la liste JSON autorise exactement les origines
+      # des formulaires. Secure devient obligatoire avec l'origine HTTPS.
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://127.0.0.1:5174}
+      ALLOWED_WEB_ORIGINS: '${ALLOWED_WEB_ORIGINS:-["http://127.0.0.1:5174","http://localhost:5174"]}'
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+      # Durées en secondes : une activité privée renouvelle l'inactivité mais ne
+      # repousse jamais le maximum fixé à la création. Le choix « Rester connecté »
+      # utilise ses propres limites et autorise seul un Max-Age dans le cookie.
+      AUTH_IDLE_SECONDS: ${AUTH_IDLE_SECONDS:-3600}
+      AUTH_ABSOLUTE_SECONDS: ${AUTH_ABSOLUTE_SECONDS:-43200}
+      AUTH_REMEMBER_IDLE_SECONDS: ${AUTH_REMEMBER_IDLE_SECONDS:-604800}
+      AUTH_REMEMBER_ABSOLUTE_SECONDS: ${AUTH_REMEMBER_ABSOLUTE_SECONDS:-2592000}
+      AUTH_ANONYMOUS_SECONDS: ${AUTH_ANONYMOUS_SECONDS:-1200}
+      VERIFICATION_TOKEN_SECONDS: ${VERIFICATION_TOKEN_SECONDS:-86400}
+      RESET_TOKEN_SECONDS: ${RESET_TOKEN_SECONDS:-1800}
+      EMAIL_CHANGE_TOKEN_SECONDS: ${EMAIL_CHANGE_TOKEN_SECONDS:-1800}
+      # Sans overlay ou configuration explicite, les parcours nécessitant un email
+      # refusent la demande. Aucun mot de passe SMTP n'est transmis par ce socle.
+      EMAIL_MODE: ${EMAIL_MODE:-disabled}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      EMAIL_FROM: ${EMAIL_FROM:-Crin Serein <noreply@crin-serein.test>}
       POSTGRES_HOST: db
       POSTGRES_PORT: "5432"
       POSTGRES_DB: ${POSTGRES_DB:-crin_serein}
@@ -146,7 +174,10 @@ services:
       - ./scripts:/app/scripts:ro
       - ./.env.example:/app/.env.example:ro
       - ./pyproject.toml:/app/pyproject.toml:ro
-    command: ["python", "-m", "pytest", "tests/test_database_security.py", "-q"]
+    # Le marqueur postgres sélectionne permissions, TLS et authentification, dont
+    # les courses nécessitant un vrai moteur SQL. Les parcours auth créent leurs
+    # données avec le rôle API limité ; aucun envoi SMTP réel n'est déclenché.
+    command: ["python", "-m", "pytest", "-m", "postgres", "--strict-markers", "-q"]
     depends_on:
       migrations:
         condition: service_completed_successfully

@@ -1,25 +1,57 @@
-"""Construire l'application FastAPI et gérer la durée de vie du moteur SQLAlchemy."""
+"""Assembler l'API, ses ressources et les règles communes à toutes les réponses.
 
+La fabrique create_app permet d'injecter une configuration, un moteur et un
+transport email pour les tests. Les routes gardent la logique des parcours ;
+ce module centralise leur protection contre le cache, le format des refus et
+le masquage des erreurs techniques. La fermeture libère le pool SQLAlchemy,
+sans créer ni supprimer les tables ou les données.
+"""
+
+import asyncio
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy import Engine
+from sqlalchemy.exc import SQLAlchemyError
+from starlette.exceptions import HTTPException
+from starlette.middleware.base import RequestResponseEndpoint
 
 from crin_serein import __version__
+from crin_serein.api.account_security import router as account_security_router
+from crin_serein.api.auth import router as auth_router
 from crin_serein.api.health import router as health_router
+from crin_serein.auth.emails import EmailSender, SmtpEmailSender
 from crin_serein.core.config import Settings, get_settings
 from crin_serein.db.session import create_database_engine
 
 
-def create_app(settings: Settings | None = None, engine: Engine | None = None) -> FastAPI:
-    """Permettre aux tests d'injecter leur configuration et leur moteur isolés."""
+def create_app(
+    settings: Settings | None = None,
+    engine: Engine | None = None,
+    email_sender: EmailSender | None = None,
+) -> FastAPI:
+    """Créer une application indépendante avec ses ressources explicites.
+
+    Sans injection, les ressources proviennent des réglages validés du service.
+    Dans les tests, l'injection évite toute connexion à la base et au fournisseur
+    email locaux. app.state permet aux dépendances de retrouver exactement ces
+    ressources plutôt qu'un objet global partagé entre applications.
+    """
     configuration = settings if settings is not None else get_settings()
     database_engine = engine if engine is not None else create_database_engine(configuration)
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-        """Libérer les connexions quand le serveur ou le client de test s'arrête."""
+        """Garder le pool disponible pendant le service puis le libérer à l'arrêt.
+
+        Le finally s'exécute aussi lorsqu'une erreur interrompt le cycle de vie.
+        dispose ferme les connexions du moteur ; les données persistantes et le
+        volume PostgreSQL ne sont pas concernés par ce nettoyage.
+        """
         try:
             yield
         finally:
@@ -27,10 +59,133 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
 
     application = FastAPI(
         title=configuration.app_name,
-        description="Socle technique de l'API Crin Serein.",
+        description="API Crin Serein : comptes, sessions et disponibilité du service.",
         version=__version__,
         lifespan=lifespan,
     )
     application.state.database_engine = database_engine
+    application.state.settings = configuration
+    application.state.email_sender = (
+        email_sender if email_sender is not None else SmtpEmailSender(configuration)
+    )
+    application.state.email_sender_injected = email_sender is not None
+
+    @application.middleware("http")
+    async def protect_auth_responses(
+        request: Request, call_next: RequestResponseEndpoint
+    ) -> Response:
+        """Protéger les réponses /auth et atténuer les retours publics trop rapides.
+
+        Les en-têtes s'appliquent aussi aux erreurs : aucune identité ne doit être
+        réutilisée depuis un cache HTTP. L'horloge monotone mesure une durée sans
+        dépendre d'un ajustement de l'heure système. Les demandes publiques d'email
+        ont un minimum de 250 ms ; cela atténue les différences sans promettre un
+        temps de réponse strictement identique dans tous les cas.
+        """
+        started = time.monotonic()
+        response = await call_next(request)
+        if request.url.path.startswith("/auth/"):
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["Pragma"] = "no-cache"
+            response.headers["Referrer-Policy"] = "no-referrer"
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            if request.url.path in {
+                "/auth/register",
+                "/auth/email-verification/request",
+                "/auth/password-reset/request",
+                "/auth/email-change/request",
+            }:
+                # sleep libère la boucle asynchrone pendant le complément de délai.
+                # Une demande déjà plus lente n'attend pas davantage. Le transport
+                # SMTP fonctionne après la réponse, hors de cette durée publique.
+                await asyncio.sleep(max(0, 0.25 - (time.monotonic() - started)))
+        return response
+
+    @application.exception_handler(HTTPException)
+    async def public_http_error(request: Request, error: HTTPException) -> JSONResponse:
+        """Uniformiser les refus /auth et conserver le contrat des routes de santé.
+
+        Les routes d'authentification produisent des codes publics structurés ;
+        un refus du framework, tel qu'une méthode incorrecte, reçoit un texte
+        générique. Les en-têtes utiles, notamment Retry-After, sont conservés.
+        """
+        content: dict[str, object]
+        if request.url.path.startswith("/auth/"):
+            detail = (
+                error.detail
+                if isinstance(error.detail, dict)
+                else {
+                    "code": "request_rejected",
+                    "message": "La demande a été refusée.",
+                }
+            )
+            content = {"error": detail}
+        else:
+            content = {"detail": error.detail}
+        return JSONResponse(status_code=error.status_code, content=content, headers=error.headers)
+
+    @application.exception_handler(RequestValidationError)
+    async def public_validation_error(
+        request: Request, error: RequestValidationError
+    ) -> JSONResponse:
+        """Produire un 422 public sans sérialiser les valeurs de l'erreur Pydantic.
+
+        error.errors peut contenir les entrées originales, même avec SecretStr.
+        Seuls les noms de champs appartenant au contrat sont sélectionnés ; les
+        mots de passe, liens, propriétés inconnues et détails des validateurs ne
+        sont pas reproduits. OpenAPI annonce cette même enveloppe ErrorView.
+        """
+        if request.url.path.startswith("/auth/"):
+            allowed = {
+                "email",
+                "password",
+                "current_password",
+                "display_name",
+                "remember_me",
+                "token",
+            }
+            fields = sorted(
+                {
+                    str(item["loc"][-1])
+                    for item in error.errors()
+                    if item["loc"] and str(item["loc"][-1]) in allowed
+                }
+            )
+            return JSONResponse(
+                status_code=422,
+                content={
+                    "error": {
+                        "code": "validation_error",
+                        # Chaque étape possède ses propres champs : l'inscription
+                        # ne demande plus de mot de passe. Les noms ci-dessous
+                        # guident la correction sans annoncer une règle hors contexte.
+                        "message": "Vérifiez les informations saisies dans le formulaire.",
+                        "fields": fields,
+                    }
+                },
+            )
+        return JSONResponse(status_code=422, content={"detail": "Invalid request"})
+
+    @application.exception_handler(SQLAlchemyError)
+    async def public_database_error(request: Request, error: SQLAlchemyError) -> JSONResponse:
+        """Transformer une panne SQLAlchemy en indisponibilité sans détail SQL.
+
+        Une exception peut inclure requête, paramètres et secrets ; elle ne doit
+        donc être ni convertie en texte ni intégrée au JSON retourné au navigateur.
+        Le client reçoit un code de service indisponible et une réponse sans cache.
+        """
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": {
+                    "code": "service_unavailable",
+                    "message": "Le service est momentanément indisponible.",
+                }
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    application.include_router(auth_router)
+    application.include_router(account_security_router)
     application.include_router(health_router)
     return application

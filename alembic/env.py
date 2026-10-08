@@ -1,9 +1,18 @@
-"""Configurer Alembic avec un compte dédié et isoler son suivi des tables métier."""
+"""Brancher Alembic sur les modèles et le compte SQL réservé aux migrations.
+
+Le même moteur applique les exigences TLS que l'API, mais Compose lui fournit
+un rôle autorisé à modifier le schéma. La table de suivi des révisions reste dans
+le schéma migrations, séparé de public et inaccessible au rôle applicatif.
+"""
 
 from logging.config import fileConfig
 
 from alembic import context
 
+# Cet import déclare les tables des modèles dans Base.metadata. Sans lui, alembic
+# check ou autogenerate pourrait croire que les tables existantes n'ont plus de
+# modèle. F401 est ignoré car l'effet de déclaration est l'intention de l'import.
+from crin_serein.auth import models  # noqa: F401
 from crin_serein.core.config import get_settings
 from crin_serein.db.base import Base
 from crin_serein.db.session import create_database_engine
@@ -16,7 +25,11 @@ target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:
-    """Produire du SQL sans connexion à PostgreSQL."""
+    """Produire le SQL d'une migration sans ouvrir de connexion à PostgreSQL.
+
+    Les valeurs littérales sont écrites dans le script SQL ; le dialecte et les
+    métadonnées gardent la génération cohérente avec le mode connecté.
+    """
     context.configure(
         url=get_settings().database_url,
         target_metadata=target_metadata,
@@ -30,7 +43,12 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    """Appliquer les migrations puis libérer le moteur utilisé par cette commande."""
+    """Exécuter les révisions dans une transaction avec le moteur dédié.
+
+    compare_type inclut les différences de types lors des vérifications de schéma.
+    Le contexte transactionnel coordonne l'exécution et le suivi de version ; le
+    finally libère le pool même si une migration ou une comparaison échoue.
+    """
     engine = create_database_engine(get_settings())
     try:
         with engine.connect() as connection:

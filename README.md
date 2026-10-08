@@ -26,6 +26,34 @@ Version de l'API : `0.1.0`, déclarée dans `pyproject.toml` et synchronisée av
 
 Les fonctionnalités métier et leurs tables seront ajoutées après leur description détaillée.
 
+## Authentification validée
+
+Les comptes utilisent l'email, un mot de passe et un nom d'affichage facultatif.
+La connexion attend la vérification de l'email. L'API expose les parcours `/auth` :
+inscription, confirmation, connexion, utilisateur courant, déconnexion et récupération.
+Les sessions sont révocables en base, avec cookies protégés et contrôle CSRF.
+Les mots de passe sont hachés avec Argon2id et les demandes limitées en base.
+Les actions privées permettent le changement du mot de passe et de l'email après
+vérification du mot de passe actuel. Le nouvel email exige les preuves des deux
+boîtes. Une réussite renouvelle le navigateur courant sans repousser son échéance
+absolue, ferme les autres sessions et invalide les anciens liens.
+
+Les choix fonctionnels et la mise en œuvre validés le 8 octobre 2026 sont détaillés
+dans [l'authentification commune](../crin-serein-doc/authentification.md).
+Les chevaux et soins restent hors de ce chantier.
+
+```powershell
+# Ajouter la boîte de développement Mailpit, sans envoyer d'email à un destinataire réel.
+docker compose -f compose.yaml -f compose.mail-local.yaml up --build -d --wait
+```
+
+Ouvrir le web sur <http://127.0.0.1:5174> et la boîte sur <http://127.0.0.1:8026>.
+Le [guide de test](../crin-serein-doc/guides/tester-authentification.md) décrit le parcours
+complet, les expirations, la révocation et les contrôles PostgreSQL isolés.
+Sans transport explicite, les demandes nécessitant un email sont refusées avant mutation.
+`compose.smtp.yaml` prépare un fournisseur STARTTLS vérifié et un secret réservé à l'API,
+sans le configurer ni l'activer lors des essais.
+
 ## Démarrage avec Docker
 
 Sur une nouvelle machine, générer les secrets et certificats locaux avec l'outil dédié.
@@ -55,8 +83,8 @@ Ces ports évitent ceux d'AionFit et sont réglables dans `.env`.
 ```powershell
 # Les outils sont disponibles dans l'image de développement utilisée par Compose.
 docker compose exec api python -m pytest
-docker compose exec api ruff check .
-docker compose exec api ruff format --check .
+docker compose exec api ruff check src tests scripts alembic
+docker compose exec api ruff format --check src tests scripts alembic
 docker compose exec api mypy
 docker compose run --rm migrations alembic check
 
@@ -73,8 +101,10 @@ Le détail des droits, des secrets et de TLS est documenté dans
 
 Le workflow [backend](.github/workflows/ci.yml) exécute les tests hors PostgreSQL, Ruff
 et Mypy sur chaque push et pull request, avec Python 3.13 et Poetry 2.5.1.
-Un second job construit les images Docker et teste Alembic, les permissions PostgreSQL
-et TLS dans une pile neuve. Les dépendances restent installées depuis `poetry.lock`.
+Un second job construit les images Docker et teste Alembic, les permissions PostgreSQL,
+TLS et les parcours d'authentification simultanés dans une pile neuve. Le retour arrière
+de la migration est testé seulement dans cette base temporaire, jamais dans les comptes locaux.
+Les dépendances restent installées depuis `poetry.lock`.
 
 ```powershell
 # Reproduire le job Docker dans une copie temporaire, sans utiliser les secrets ou services locaux.

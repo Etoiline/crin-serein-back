@@ -1,0 +1,42 @@
+# Complément du compose.yaml pour capturer les emails d'authentification en local.
+# Compose fusionne les services : l'API conserve son réseau PostgreSQL et reçoit
+# un accès supplémentaire à Mailpit. La boîte ne reçoit aucun secret PostgreSQL.
+# Les messages ne sont ni relayés ni transférés vers un fournisseur réel.
+services:
+  api:
+    environment:
+      EMAIL_MODE: local
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+    networks:
+      - mail
+    # Attendre le démarrage du conteneur ; la remise SMTP utilise ensuite son délai
+    # borné. service_started ne garantit pas à lui seul une livraison effective.
+    depends_on:
+      mailpit:
+        condition: service_started
+
+  mailpit:
+    # Version figée pour reproduire les essais. La rétention est bornée à 200 messages
+    # et la recherche de mise à jour est désactivée. Les hôtes HTTP sont explicités.
+    # Aucun paramètre de transfert ou de relais SMTP n'est activé.
+    image: axllent/mailpit:v1.31.4
+    environment:
+      MP_MAX_MESSAGES: "200"
+      MP_DISABLE_VERSION_CHECK: "true"
+      MP_ALLOWED_HOSTS: "localhost,127.0.0.1,mailpit"
+    ports:
+      # Éviter la boîte AionFit sur 8025 et réserver les accès à cette machine.
+      - "127.0.0.1:${MAIL_HTTP_PORT:-8026}:8025"
+      - "127.0.0.1:${MAIL_SMTP_PORT:-1026}:1025"
+    networks:
+      - mail
+      # Une interface non interne est nécessaire pour publier les ports sous Docker Desktop.
+      # Aucun relais SMTP n'est activé, et Mailpit ne rejoint pas le réseau PostgreSQL.
+      - api
+
+networks:
+  mail:
+    # Le trafic API vers Mailpit circule sur ce réseau interne. Mailpit possède
+    # aussi l'interface api nécessaire aux ports Docker Desktop publiés sur l'hôte.
+    internal: true

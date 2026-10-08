@@ -1,4 +1,10 @@
-"""Isoler les tests HTTP de la base PostgreSQL utilisée en développement."""
+"""Construire les ressources éphémères communes aux tests HTTP et de configuration.
+
+Chaque test reçoit ses propres réglages, sa base SQLite et son application. Aucune
+fixture ne charge le .env de travail ni les secrets PostgreSQL réels. Ces tests
+vérifient les contrats HTTP ; les contraintes et courses propres à PostgreSQL sont
+exercées séparément dans les tests marqués postgres.
+"""
 
 from collections.abc import Iterator
 from pathlib import Path
@@ -10,13 +16,21 @@ from pydantic import SecretStr
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.pool import StaticPool
 
+from crin_serein.auth import models  # noqa: F401
 from crin_serein.core.config import Settings
+from crin_serein.db.base import Base
 from crin_serein.main import create_app
+from tests.auth_support import Mailbox
 
 
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
-    """Fournir des valeurs fictives sans charger le fichier .env réel."""
+    """Valider des réglages fictifs avec un fichier temporaire sans certificat réel.
+
+    _env_file=None exclut le .env local. Settings exige un chemin de CA existant ;
+    le fichier factice suffit car le moteur injecté est SQLite et n'ouvre aucune
+    connexion TLS. tmp_path est propre au test et nettoyé par pytest.
+    """
     # Aucun moteur PostgreSQL n'utilise ce fichier dans les tests HTTP avec SQLite.
     certificate = tmp_path / "test-ca.crt"
     certificate.write_text("test-only-placeholder", encoding="utf-8")
@@ -35,12 +49,20 @@ def settings(tmp_path: Path) -> Settings:
 
 @pytest.fixture
 def database_engine() -> Iterator[Engine]:
-    """Utiliser une connexion SQLite partagée entre le test et le thread HTTP."""
+    """Partager une base SQLite en mémoire entre le test et les threads de TestClient.
+
+    StaticPool réutilise la même connexion, nécessaire à une base sans fichier.
+    check_same_thread=False autorise le thread HTTP à y accéder. create_all ne
+    concerne que cette base neuve : les services PostgreSQL utilisent Alembic.
+    Le finally libère la ressource même si une assertion échoue.
+    """
     engine = create_engine(
         "sqlite+pysqlite://",
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
+    # Les tests HTTP exercent les vrais modèles sur une base entièrement éphémère.
+    Base.metadata.create_all(engine)
     try:
         yield engine
     finally:
@@ -49,12 +71,37 @@ def database_engine() -> Iterator[Engine]:
 
 @pytest.fixture
 def application(settings: Settings, database_engine: Engine) -> FastAPI:
-    """Construire une application indépendante pour chaque test."""
+    """Injecter les ressources du test sans utiliser le moteur global du service."""
     return create_app(settings=settings, engine=database_engine)
 
 
 @pytest.fixture
 def client(application: FastAPI) -> Iterator[TestClient]:
-    """Exécuter également le cycle de vie de l'application."""
+    """Ouvrir le client avec le cycle de vie et le fermer après le scénario.
+
+    Le contexte déclenche lifespan comme au démarrage et à l'arrêt du serveur.
+    Les cookies sont conservés par le client uniquement pendant ce test.
+    """
     with TestClient(application) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def mailbox() -> Mailbox:
+    """Capturer les seuls emails du scénario, sans fournisseur ni destinataire réel."""
+    return Mailbox()
+
+
+@pytest.fixture
+def auth_client(
+    settings: Settings, database_engine: Engine, mailbox: Mailbox
+) -> Iterator[TestClient]:
+    """Partager les parcours authentifiés entre les tests publics et privés.
+
+    Le client possède l'origine autorisée et conserve les cookies ; la boîte
+    injectée remplace SMTP. Les deux groupes passent par les vrais contrôles HTTP.
+    """
+    with TestClient(
+        create_app(settings, database_engine, mailbox), headers={"Origin": settings.public_web_url}
+    ) as test_client:
         yield test_client

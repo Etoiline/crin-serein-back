@@ -1,4 +1,10 @@
-"""Vérifier Docker et PostgreSQL dans une copie temporaire, sans utiliser les services locaux."""
+"""Exécuter les contrôles Docker, Alembic et PostgreSQL dans une pile jetable isolée.
+
+Le script sert au workflow et à sa reproduction locale. Il copie les sources à
+relire, génère ses propres secrets, attribue un nom UUID aux ressources Docker
+et valide leur isolation avant tout démarrage ou nettoyage. Les migrations en
+aller-retour et les tests SQL ne touchent ainsi pas le volume de développement.
+"""
 
 import json
 import os
@@ -15,7 +21,13 @@ from typing import Any
 
 
 def copy_sources(source: Path, destination: Path) -> None:
-    """Copier les fichiers suivis et les ajouts à relire, sans caches ni secrets de la machine."""
+    """Copier les fichiers Git suivis et les ajouts non ignorés avec leur contenu actuel.
+
+    La copie inclut les changements non commités pour une relecture locale fidèle.
+    Le séparateur nul préserve les noms de fichiers avec espaces. Les exclusions
+    de secrets s'appliquent même à un fichier suivi par erreur ; les liens
+    symboliques sont refusés pour éviter une lecture hors du dépôt copié.
+    """
     files = subprocess.check_output(
         ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"], cwd=source
     )
@@ -39,7 +51,13 @@ def copy_sources(source: Path, destination: Path) -> None:
 
 
 def check_isolation(model: dict[str, Any], workspace: Path, project: str) -> None:
-    """Refuser toute configuration susceptible de réutiliser une ressource locale."""
+    """Vérifier le modèle Compose résolu avant de permettre construction et nettoyage.
+
+    Aucun port ne doit être publié, les images et ressources doivent porter le
+    nom unique du projet, et tous les montages et secrets doivent rester dans la
+    copie temporaire. Le réseau PostgreSQL doit être interne. Un refus conserve
+    valid=False dans main : aucun nettoyage Compose ne sera alors exécuté.
+    """
     for name, service in model["services"].items():
         if service.get("ports") or not service["image"].startswith(f"{project}-"):
             raise ValueError(f"Le service {name} publie un port ou partage une image locale")
@@ -60,19 +78,42 @@ def check_isolation(model: dict[str, Any], workspace: Path, project: str) -> Non
 
 
 def interrupt(_number: int, _frame: FrameType | None) -> None:
-    """Passer par le nettoyage lorsque le runner annule le processus avec SIGTERM."""
+    """Transformer SIGTERM en interruption traitée par le finally de la pile.
+
+    Cela permet au runner d'annuler une exécution en demandant le même nettoyage
+    limité que pour un échec de commande, plutôt qu'un arrêt brutal du script.
+    """
     raise KeyboardInterrupt
 
 
 def main() -> int:
-    """Construire les images, tester la pile et supprimer uniquement ses ressources uniques."""
+    """Piloter le contrôle complet et retourner un code de succès ou d'échec.
+
+    Une copie et un nom de projet neufs isolent chaque appel. Après validation,
+    les images sont construites, les secrets générés et l'API attendue saine.
+    Le schéma est vérifié avant et après son aller-retour, puis les tests SQL
+    s'exécutent. Le finally retire les seules ressources du projet validé ;
+    une erreur de nettoyage compte aussi comme échec de cette vérification.
+    """
     source = Path(__file__).resolve().parents[1]
     project = f"crin-serein-ci-{uuid.uuid4().hex}"
-    # Les variables Compose et PostgreSQL de la machine ne doivent pas modifier les essais.
+    # Filtrer aussi les variables d'authentification et d'email empêche un fournisseur,
+    # une origine HTTPS ou des durées de session de la machine de modifier les essais.
+    # La copie utilise uniquement les valeurs publiques de son .env.example.
     environment = {
         key: value
         for key, value in os.environ.items()
-        if not key.startswith(("COMPOSE_", "POSTGRES_", "API_", "APP_"))
+        if not key.startswith(
+            ("COMPOSE_", "POSTGRES_", "API_", "APP_", "AUTH_", "SMTP_", "EMAIL_", "MAIL_")
+        )
+        and key
+        not in {
+            "ENVIRONMENT",
+            "PUBLIC_WEB_URL",
+            "ALLOWED_WEB_ORIGINS",
+            "VERIFICATION_TOKEN_SECONDS",
+            "RESET_TOKEN_SECONDS",
+        }
     }
     signal.signal(signal.SIGTERM, interrupt)
     with tempfile.TemporaryDirectory(prefix=f"{project}-") as temporary:
@@ -110,6 +151,8 @@ def main() -> int:
                 )
             )
             check_isolation(model, workspace, project)
+            # Ce drapeau autorise uniquement le nettoyage de ressources dont les
+            # noms et chemins viennent d'être contrôlés ; aucune pile locale n'est visée.
             valid = True
             # Les autres services partagent ces trois images aux noms propres à cet essai.
             subprocess.run(
@@ -140,6 +183,20 @@ def main() -> int:
             )
             for arguments in (
                 ["run", "--rm", "--no-deps", "migrations", "alembic", "current", "--check-heads"],
+                ["run", "--rm", "--no-deps", "migrations", "alembic", "check"],
+                # Le retour supprime les tables d'authentification puis la remontée
+                # les recrée. Cette pile est neuve et n'a aucune donnée utilisateur ;
+                # le même parcours serait destructif sur le volume de travail.
+                [
+                    "run",
+                    "--rm",
+                    "--no-deps",
+                    "migrations",
+                    "alembic",
+                    "downgrade",
+                    "0001_initialize_backend",
+                ],
+                ["run", "--rm", "--no-deps", "migrations", "alembic", "upgrade", "head"],
                 ["run", "--rm", "--no-deps", "migrations", "alembic", "check"],
                 ["run", "--rm", "--no-deps", "database-tests"],
             ):

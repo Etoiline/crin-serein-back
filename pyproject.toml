@@ -1,4 +1,7 @@
-# Décrire le projet et verrouiller ses dépendances avec Poetry.
+# Décrire les dépendances et les règles communes des contrôles Python.
+# Poetry produit poetry.lock pour reproduire les versions ; les commandes CI
+# vérifient ce verrou avant installation. Les outils locaux et Docker lisent ces
+# mêmes réglages pour le style, le typage et la sélection des tests PostgreSQL.
 [project]
 name = "crin-serein-back"
 # Version applicative, synchronisée avec crin_serein.__version__ lors des releases.
@@ -20,6 +23,12 @@ sqlalchemy = "==2.1.3"
 alembic = "==1.20.0"
 psycopg = { version = "==3.3.6", extras = ["binary"] }
 uvicorn = { version = "==0.54.0", extras = ["standard"] }
+# Argon2 protège les valeurs choisies par les utilisateurs ; ses paramètres sont
+# explicites dans auth/security.py. EmailStr utilise email-validator pour la syntaxe
+# et la normalisation, sans vérifier la boîte par DNS : sa possession est prouvée
+# par le lien de confirmation. Les versions exactes sont enregistrées dans le verrou.
+argon2-cffi = "==25.1.0"
+email-validator = "==2.3.0"
 
 [tool.poetry.group.dev.dependencies]
 # Les outils de vérification sont séparés des dépendances nécessaires au serveur.
@@ -51,8 +60,9 @@ select = ["E", "F", "I", "B", "UP"]
 known-first-party = ["crin_serein", "scripts"]
 
 [tool.mypy]
-# Vérifier les contrats du socle et des tests, avec les modèles Pydantic reconnus.
+# Le typage strict couvre API, services, utilitaires, tests et migrations. Le plugin
+# Pydantic reconnaît leurs modèles sans remplacer la validation réelle des entrées.
 python_version = "3.13"
-files = ["src", "tests", "scripts"]
+files = ["src", "tests", "scripts", "alembic"]
 strict = true
 plugins = ["pydantic.mypy"]

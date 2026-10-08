@@ -1,4 +1,7 @@
 # Vérifier le backend à chaque push et pull request, sans publication ni déploiement.
+# Le premier job contrôle les contrats Python et les parcours HTTP SQLite isolés.
+# Le second crée une pile Docker dédiée pour les migrations, TLS, permissions SQL
+# et courses d'authentification ; aucune configuration ou donnée locale n'est reprise.
 name: Vérifications backend
 
 on:
@@ -53,8 +56,11 @@ jobs:
 
       - name: Contrôler le style et le formatage
         run: |
-          poetry run ruff check src tests scripts
-          poetry run ruff format --check src tests scripts
+          # Les migrations font partie du code relu, même si elles tournent avec un
+          # autre rôle SQL. Inclure alembic applique aussi les règles de style et
+          # de formatage aux révisions qui créent les tables d'authentification.
+          poetry run ruff check src tests scripts alembic
+          poetry run ruff format --check src tests scripts alembic
 
       - name: Contrôler les types
         run: poetry run mypy

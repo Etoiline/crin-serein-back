@@ -10,8 +10,11 @@ import logging
 import smtplib
 import ssl
 from email.message import EmailMessage
+from email.utils import make_msgid
+from importlib.resources import files
 from typing import Protocol
 
+from crin_serein.auth.email_templates import EmailContent, render_email
 from crin_serein.core.config import Settings
 
 logger = logging.getLogger(__name__)
@@ -24,14 +27,42 @@ class EmailSender(Protocol):
     SMTP ni adresse réelle n'est nécessaire pour vérifier les liens et leurs usages.
     """
 
-    def send(self, recipient: str, subject: str, body: str) -> None:
-        """Remettre le texte à une adresse et signaler un échec par une exception.
+    def send(self, recipient: str, content: EmailContent) -> None:
+        """Remettre le contenu structuré et signaler un échec par une exception.
 
-        body peut contenir un lien personnel : les implémentations ne doivent pas
+        content peut contenir un lien personnel : les implémentations ne doivent pas
         journaliser le message ni son destinataire. deliver_email masque ensuite
         les erreurs du transport dans le traitement d'arrière-plan.
         """
         ...
+
+
+def build_email_message(sender: str, recipient: str, content: EmailContent) -> EmailMessage:
+    """Assembler texte, HTML et logo embarqué dans une structure MIME standard.
+
+    multipart/alternative laisse le lecteur choisir sa représentation. La partie
+    HTML devient multipart/related pour inclure le PNG référencé par son CID unique.
+    Le logo reste une image inline, sans pièce jointe indépendante ni URL externe.
+    Le texte complet fonctionne même si le HTML ou les images sont désactivés.
+    """
+    logo_cid = make_msgid(domain="crin-serein.invalid")
+    rendered = render_email(content, logo_cid[1:-1])
+    message = EmailMessage()
+    message["From"] = sender
+    message["To"] = recipient
+    message["Subject"] = content.subject
+    message.set_content(rendered.text)
+    message.add_alternative(rendered.html, subtype="html")
+    html_part = list(message.iter_parts())[-1]
+    html_part.add_related(
+        files("crin_serein.auth").joinpath("assets/logo.png").read_bytes(),
+        maintype="image",
+        subtype="png",
+        cid=logo_cid,
+        disposition="inline",
+        filename="crin-serein.png",
+    )
+    return message
 
 
 class SmtpEmailSender:
@@ -46,19 +77,15 @@ class SmtpEmailSender:
         """Conserver les réglages injectés, sans connexion réseau au constructeur."""
         self.settings = settings
 
-    def send(self, recipient: str, subject: str, body: str) -> None:
-        """Remettre un email texte avec une connexion SMTP limitée à dix secondes.
+    def send(self, recipient: str, content: EmailContent) -> None:
+        """Remettre l'email texte/HTML avec une connexion SMTP limitée à dix secondes.
 
         En mode réel, create_default_context vérifie la chaîne de confiance et le
         nom de serveur ; login n'a lieu qu'après STARTTLS réussi. En mode local,
         le message est capturé sans authentification, conformément à l'overlay
         Mailpit qui ne configure ni relais ni transfert vers des destinataires.
         """
-        message = EmailMessage()
-        message["From"] = self.settings.email_from
-        message["To"] = recipient
-        message["Subject"] = subject
-        message.set_content(body)
+        message = build_email_message(self.settings.email_from, recipient, content)
         with smtplib.SMTP(self.settings.smtp_host, self.settings.smtp_port, timeout=10) as smtp:
             if self.settings.email_mode == "smtp":
                 # Un échec TLS interrompt l'envoi avant les identifiants. Aucun
@@ -72,7 +99,7 @@ class SmtpEmailSender:
             smtp.send_message(message)
 
 
-def deliver_email(sender: EmailSender, recipient: str, subject: str, body: str) -> None:
+def deliver_email(sender: EmailSender, recipient: str, content: EmailContent) -> None:
     """Exécuter la tâche d'envoi après la réponse, sans divulguer une erreur SMTP.
 
     Les parcours publics gardent une réponse générique indépendante de la latence
@@ -81,7 +108,7 @@ def deliver_email(sender: EmailSender, recipient: str, subject: str, body: str) 
     arrêt du processus peut perdre une tâche, ce qui motive une file durable plus tard.
     """
     try:
-        sender.send(recipient, subject, body)
+        sender.send(recipient, content)
     except (OSError, smtplib.SMTPException):
         # Ne pas journaliser l'exception SMTP : elle peut contenir le destinataire ou le contenu.
         logger.error("Échec de remise d'un email d'authentification ; un renvoi est possible.")

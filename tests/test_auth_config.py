@@ -12,6 +12,7 @@ from unittest.mock import patch
 import pytest
 from pydantic import SecretStr, ValidationError
 
+from crin_serein.auth.email_templates import EmailContent
 from crin_serein.auth.emails import SmtpEmailSender, deliver_email
 from crin_serein.core.config import Settings
 
@@ -70,7 +71,10 @@ def test_production_smtp_uses_verified_tls(settings: Settings) -> None:
     configuration = Settings(_env_file=None, **values)
     assert configuration.auth_cookie_name.startswith("__Host-")
     with patch("crin_serein.auth.emails.smtplib.SMTP") as transport:
-        SmtpEmailSender(configuration).send("nobody@example.com", "Test", "Test sans envoi réel")
+        SmtpEmailSender(configuration).send(
+            "nobody@example.com",
+            EmailContent("Test", "Test", "Aperçu", ("Test sans envoi réel",), "Rappel de test."),
+        )
     smtp = transport.return_value.__enter__.return_value
     context = smtp.starttls.call_args.kwargs["context"]
     assert context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED
@@ -90,6 +94,10 @@ def test_failed_delivery_does_not_log_recipient_or_token(
         "crin_serein.auth.emails.smtplib.SMTP",
         side_effect=smtplib.SMTPException("private-token recipient@example.com"),
     ):
-        deliver_email(SmtpEmailSender(settings), "recipient@example.com", "Test", "private-token")
+        deliver_email(
+            SmtpEmailSender(settings),
+            "recipient@example.com",
+            EmailContent("Test", "Test", "Aperçu", ("private-token",), "Rappel de test."),
+        )
     assert "Échec de remise" in caplog.text
     assert "recipient@example.com" not in caplog.text and "private-token" not in caplog.text

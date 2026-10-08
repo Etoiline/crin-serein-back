@@ -15,6 +15,7 @@ from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from crin_serein.auth.dependencies import AuthSettings, CsrfSession, CurrentUser, Database
+from crin_serein.auth.email_templates import EmailAction, EmailContent
 from crin_serein.auth.emails import EmailSender, deliver_email
 from crin_serein.auth.models import User
 from crin_serein.auth.schemas import (
@@ -93,19 +94,28 @@ def email_duration(seconds: int) -> str:
     return f"{seconds} secondes"
 
 
-def verification_email(settings: AuthSettings, raw: str) -> str:
+def verification_email(settings: AuthSettings, raw: str) -> EmailContent:
     """Construire le message commun à l'inscription et au renvoi de confirmation.
 
     L'origine vient uniquement de la configuration validée, jamais de Host ou d'un
     paramètre du client. Le secret est dans le fragment de l'URL, que le navigateur
     ne transmet pas au serveur lors du GET ouvrant la page.
     """
-    return (
-        "Confirmez votre adresse email et choisissez votre mot de passe :\n\n"
-        f"{settings.public_web_url}/verifier-email#token={raw}\n\n"
-        "Lien personnel à usage unique, valable "
-        f"{email_duration(settings.verification_token_seconds)}. "
-        "Si vous n'avez rien demandé, ignorez cet email."
+    return EmailContent(
+        subject="Confirmez votre email Crin Serein",
+        heading="Bienvenue chez Crin Serein.",
+        preview="Confirmez votre adresse pour commencer votre carnet de soins.",
+        paragraphs=(
+            "Le suivi de vos chevaux commence ici.",
+            "Confirmez votre adresse email, puis choisissez votre mot de passe "
+            "pour finaliser la création de votre compte.",
+        ),
+        action=EmailAction(
+            "Confirmer mon adresse email",
+            f"{settings.public_web_url}/verifier-email#token={raw}",
+        ),
+        expires_in=email_duration(settings.verification_token_seconds),
+        notice="Si vous n'avez pas demandé la création de ce compte, ignorez cet email.",
     )
 
 
@@ -123,7 +133,7 @@ def require_email_transport(request: Request, settings: AuthSettings) -> None:
 
 
 def queue_email(
-    request: Request, tasks: BackgroundTasks, recipient: str, subject: str, body: str
+    request: Request, tasks: BackgroundTasks, recipient: str, content: EmailContent
 ) -> None:
     """Planifier une remise après réponse avec le transport attaché à l'application.
 
@@ -131,8 +141,10 @@ def queue_email(
     déjà exister en base. BackgroundTasks découple la latence SMTP de la réponse
     publique ; il ne garantit ni persistance de la tâche ni livraison de l'email.
     """
+    # Le même contenu alimente les versions texte et HTML ; le transport lui ajoute
+    # le logo inline. Aucun corps de message n'est conservé dans une file durable.
     tasks.add_task(
-        deliver_email, cast(EmailSender, request.app.state.email_sender), recipient, subject, body
+        deliver_email, cast(EmailSender, request.app.state.email_sender), recipient, content
     )
 
 
@@ -204,18 +216,26 @@ def register(
     assert user is not None
     if user.email_verified_at is None and user.is_active:
         raw = issue_token(database, user, "verify_email", settings.verification_token_seconds, now)
-        body = verification_email(settings, raw)
+        content = verification_email(settings, raw)
     else:
-        body = (
-            "Une inscription a été demandée avec votre adresse. "
-            "Si vous disposez déjà d'un compte, connectez-vous :\n\n"
-            f"{settings.public_web_url}/connexion\n\n"
-            "Si vous n'avez rien demandé, ignorez cet email."
+        content = EmailContent(
+            subject="Vous avez déjà un compte Crin Serein",
+            heading="Votre compte existe déjà.",
+            preview="Connectez-vous pour retrouver votre carnet de soins.",
+            paragraphs=(
+                "Une inscription a été demandée avec cette adresse email, "
+                "mais un compte Crin Serein l'utilise déjà.",
+                "Pour retrouver votre carnet, connectez-vous avec votre mot de passe habituel.",
+                "Si vous l'avez oublié, utilisez « Mot de passe oublié » sur la page de connexion.",
+            ),
+            action=EmailAction("Me connecter", f"{settings.public_web_url}/connexion"),
+            notice="Si vous n'avez pas demandé cette inscription, ignorez cet email. "
+            "Votre compte et votre mot de passe restent inchangés.",
         )
     # Le message est planifié seulement après la confirmation du compte et du lien.
     # Une réponse 202 annonce l'acceptation de la demande, pas une connexion ouverte.
     database.commit()
-    queue_email(request, tasks, payload.email, "Votre compte Crin Serein", body)
+    queue_email(request, tasks, payload.email, content)
     return MessageView(message=EMAIL_MESSAGE)
 
 
@@ -248,7 +268,6 @@ def request_verification(
             request,
             tasks,
             user.email,
-            "Confirmez votre email Crin Serein",
             verification_email(settings, raw),
         )
     return MessageView(message=EMAIL_MESSAGE)
@@ -416,14 +435,22 @@ def request_reset(
             request,
             tasks,
             user.email,
-            "Réinitialisez votre mot de passe Crin Serein",
-            (
-                "Choisissez un nouveau mot de passe :\n\n"
-                f"{settings.public_web_url}/reinitialiser-mot-de-passe#token={raw}\n\n"
-                "Lien personnel à usage unique, valable "
-                f"{email_duration(settings.reset_token_seconds)}. "
-                "Si vous n'avez rien demandé, ignorez cet email : "
-                "votre mot de passe reste inchangé."
+            EmailContent(
+                subject="Réinitialisez votre mot de passe Crin Serein",
+                heading="Réinitialisez votre mot de passe.",
+                preview="Choisissez un nouveau mot de passe pour retrouver votre compte.",
+                paragraphs=(
+                    "Vous avez demandé à réinitialiser votre mot de passe.",
+                    "Utilisez le bouton ci-dessous pour choisir un nouveau mot de passe. "
+                    "Toutes vos connexions seront fermées après cette modification.",
+                ),
+                action=EmailAction(
+                    "Choisir un nouveau mot de passe",
+                    f"{settings.public_web_url}/reinitialiser-mot-de-passe#token={raw}",
+                ),
+                expires_in=email_duration(settings.reset_token_seconds),
+                notice="Si vous n'avez rien demandé, ignorez cet email : "
+                "votre mot de passe reste inchangé.",
             ),
         )
     return MessageView(message=EMAIL_MESSAGE)
@@ -471,11 +498,17 @@ def confirm_reset(
         request,
         tasks,
         user.email,
-        "Votre mot de passe Crin Serein a été modifié",
-        (
-            "Votre mot de passe a été modifié et toutes vos sessions ont été fermées. "
-            "Si vous n'avez pas demandé cette modification, demandez immédiatement "
-            "une nouvelle récupération depuis Crin Serein."
+        EmailContent(
+            subject="Votre mot de passe Crin Serein a été modifié",
+            heading="Votre mot de passe est modifié.",
+            preview="Votre compte utilise désormais votre nouveau mot de passe.",
+            paragraphs=(
+                "Votre mot de passe a été modifié et toutes vos sessions ont été fermées.",
+                "Vous pouvez maintenant vous reconnecter avec votre nouveau mot de passe.",
+            ),
+            action=EmailAction("Me connecter", f"{settings.public_web_url}/connexion"),
+            notice="Si vous n'avez pas demandé cette modification, demandez immédiatement "
+            "une nouvelle récupération depuis Crin Serein.",
         ),
     )
     return MessageView(

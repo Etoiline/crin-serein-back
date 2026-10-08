@@ -11,6 +11,8 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
+from crin_serein.auth.email_templates import EmailContent, render_email
+
 # Valeurs publiques exclusivement destinées aux comptes fictifs des tests.
 # Deux valeurs permettent de distinguer l'ancien et le nouveau mot de passe.
 PASSWORD = "Mes chevaux au pré 2026!"
@@ -28,9 +30,14 @@ class Mailbox:
         """Créer une boîte vide, sans état partagé entre scénarios."""
         self.messages: list[tuple[str, str, str]] = []
 
-    def send(self, recipient: str, subject: str, body: str) -> None:
-        """Capturer le message sans le remettre à un fournisseur ni le publier en sortie."""
-        self.messages.append((recipient, subject, body))
+    def send(self, recipient: str, content: EmailContent) -> None:
+        """Capturer la version texte du contenu commun, sans fournisseur ni sortie.
+
+        Le triplet existant conserve les assertions de liens et de confidentialité.
+        Le transport SMTP assemble séparément le HTML et le logo : ses tests lisent
+        la structure MIME réellement transmise plutôt que cette boîte fictive.
+        """
+        self.messages.append((recipient, content.subject, render_email(content).text))
 
     def token(self) -> str:
         """Extraire le secret du dernier message contenant un lien au format attendu.

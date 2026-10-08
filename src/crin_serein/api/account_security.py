@@ -24,6 +24,7 @@ from crin_serein.auth.account_services import (
     reauthenticate,
 )
 from crin_serein.auth.dependencies import AuthSettings, CsrfSession, CurrentUser, Database
+from crin_serein.auth.email_templates import EmailAction, EmailContent
 from crin_serein.auth.models import EmailChangeRequest, User
 from crin_serein.auth.schemas import (
     AuthView,
@@ -104,11 +105,19 @@ def change_password(
         request,
         tasks,
         user.email,
-        "Votre mot de passe Crin Serein a été modifié",
-        "Votre mot de passe a été modifié. Les autres connexions "
-        "et les anciens liens ont été fermés. "
-        "Si vous n'avez pas demandé cette modification, "
-        "demandez une récupération depuis Crin Serein.",
+        EmailContent(
+            subject="Votre mot de passe Crin Serein a été modifié",
+            heading="Votre mot de passe est modifié.",
+            preview="Votre nouveau mot de passe est actif.",
+            paragraphs=(
+                "Votre mot de passe a été modifié. Les autres connexions "
+                "et les anciens liens ont été fermés.",
+                "Vous restez connecté sur le navigateur utilisé pour cette modification.",
+            ),
+            action=EmailAction("Ouvrir mon compte", f"{settings.public_web_url}/mon-compte"),
+            notice="Si vous n'avez pas demandé cette modification, "
+            "demandez une récupération depuis Crin Serein.",
+        ),
     )
     return auth_view(user, replacement)
 
@@ -183,25 +192,47 @@ def request_email_change(
         request,
         tasks,
         user.email,
-        "Confirmez votre ancienne adresse Crin Serein",
-        f"Un changement de votre adresse vers {payload.email} a été demandé. "
-        "Confirmez depuis cette ancienne boîte :\n\n"
-        f"{settings.public_web_url}/mon-compte/confirmer-email#token={old_raw}\n\n"
-        f"Lien personnel à usage unique, valable {duration}. Les deux boîtes doivent confirmer. "
-        "Si vous n'avez rien demandé, ne confirmez pas et annulez la demande depuis votre compte.",
+        EmailContent(
+            subject="Confirmez votre ancienne adresse Crin Serein",
+            heading="Confirmez votre adresse actuelle.",
+            preview="Votre accord est nécessaire pour changer l'email de votre compte.",
+            paragraphs=(
+                f"Un changement de votre adresse vers {payload.email} a été demandé.",
+                "Confirmez depuis cette ancienne boîte. Les deux boîtes doivent confirmer "
+                "avant que votre adresse de connexion change.",
+                "Connectez-vous au compte concerné avant d'ouvrir le lien.",
+            ),
+            action=EmailAction(
+                "Confirmer mon adresse actuelle",
+                f"{settings.public_web_url}/mon-compte/confirmer-email#token={old_raw}",
+            ),
+            expires_in=duration,
+            notice="Si vous n'avez rien demandé, ne confirmez pas et annulez "
+            "la demande depuis votre compte.",
+        ),
     )
     if available and target_allowed:
         queue_email(
             request,
             tasks,
             payload.email,
-            "Confirmez votre nouvelle adresse Crin Serein",
-            "Confirmez cette nouvelle adresse pour votre compte :\n\n"
-            f"{settings.public_web_url}/mon-compte/confirmer-email#token={new_raw}\n\n"
-            f"Lien personnel à usage unique, valable {duration}. "
-            "Les deux boîtes doivent confirmer. "
-            "Connectez-vous au compte concerné avant d'ouvrir le lien. "
-            "Si vous n'avez rien demandé, ignorez ce message.",
+            EmailContent(
+                subject="Confirmez votre nouvelle adresse Crin Serein",
+                heading="Confirmez votre nouvelle adresse.",
+                preview="Confirmez la nouvelle adresse choisie pour votre compte.",
+                paragraphs=(
+                    "Confirmez cette nouvelle adresse pour votre compte Crin Serein.",
+                    "Les deux boîtes doivent confirmer avant que votre adresse "
+                    "de connexion change.",
+                    "Connectez-vous au compte concerné avant d'ouvrir le lien.",
+                ),
+                action=EmailAction(
+                    "Confirmer ma nouvelle adresse",
+                    f"{settings.public_web_url}/mon-compte/confirmer-email#token={new_raw}",
+                ),
+                expires_in=duration,
+                notice="Si vous n'avez rien demandé, ignorez ce message.",
+            ),
         )
     return MessageView(message=EMAIL_MESSAGE)
 
@@ -323,10 +354,19 @@ def confirm_email_change(
             request,
             tasks,
             recipient,
-            "Votre adresse Crin Serein a été modifiée",
-            "Votre adresse de connexion a été modifiée après confirmation des deux boîtes. "
-            "Les autres connexions et les anciens liens ont été fermés. "
-            f"Vous pouvez désormais vous connecter avec {user.email}.",
+            EmailContent(
+                subject="Votre adresse Crin Serein a été modifiée",
+                heading="Votre nouvelle adresse est active.",
+                preview="Le changement de votre adresse email est terminé.",
+                paragraphs=(
+                    "Votre adresse de connexion a été modifiée après confirmation des deux boîtes.",
+                    "Les autres connexions et les anciens liens ont été fermés.",
+                    f"Vous pouvez désormais vous connecter avec {user.email}.",
+                ),
+                action=EmailAction("Ouvrir Crin Serein", f"{settings.public_web_url}/mon-compte"),
+                notice="Si vous ne reconnaissez pas cette modification, "
+                "demandez une récupération depuis Crin Serein.",
+            ),
         )
     return EmailChangeConfirmView(
         completed=True, pending=None, session=auth_view(user, replacement)

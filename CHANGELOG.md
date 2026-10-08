@@ -1,5 +1,7 @@
 # Changelog
 
+- Add branded HTML account emails with inline logos, plain-text alternatives, and clearer guidance for existing accounts.
+
 - Add verified email accounts, deferred password setup, Argon2id, revocable sessions, CSRF protection, password recovery, and rate limits.
 - Add private password and dual-confirmed email changes, session rotation, Mailpit testing, and PostgreSQL concurrency checks.
 

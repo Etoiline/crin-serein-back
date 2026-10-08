@@ -1,0 +1,66 @@
+<!doctype html>
+<!-- Habillage commun des emails de compte : palette et typographies du web.
+     Les tables de présentation et les styles inline limitent les dépendances
+     au moteur du lecteur email. Le contenu variable est échappé côté Python.
+     Le logo CID est joint au message ; aucune ressource distante n'est chargée. -->
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>$subject</title>
+  </head>
+  <body style="margin:0;padding:0;background-color:#f8f5ed;color:#263c32;font-family:'Segoe UI',Arial,sans-serif;">
+    <!-- L'aperçu sert à la liste des messages, sans répéter une longue URL secrète. -->
+    <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;font-size:1px;line-height:1px;mso-hide:all;">$preview</div>
+    <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" bgcolor="#f8f5ed">
+      <tr>
+        <td align="center" style="padding:32px 16px 24px;">
+          <!-- La largeur fluide sert le mobile ; Outlook classique reçoit aussi une borne fixe. -->
+          <!--[if mso]><table role="presentation" width="600" border="0" cellpadding="0" cellspacing="0"><tr><td><![endif]-->
+          <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;table-layout:fixed;">
+            <tr>
+              <td style="padding:0 8px 24px;">
+                <table role="presentation" border="0" cellpadding="0" cellspacing="0">
+                  <tr>
+                    <td width="48" style="width:48px;vertical-align:middle;">
+                      <img src="cid:$logo_cid" width="48" height="48" alt="Logo Crin Serein" style="display:block;width:48px;height:48px;border:0;" />
+                    </td>
+                    <td style="padding-left:14px;vertical-align:middle;">
+                      <p style="margin:0;color:#263c32;font-size:22px;font-weight:600;line-height:28px;letter-spacing:-0.5px;">Crin Serein</p>
+                      <p style="margin:3px 0 0;color:#637064;font-size:12px;line-height:18px;">Le suivi, en toute sérénité.</p>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td bgcolor="#fffdfa" style="padding:32px 24px;border:1px solid #dfdfd3;border-top:4px solid #315949;border-radius:18px;">
+                <p style="margin:0 0 16px;color:#637064;font-size:11px;font-weight:600;letter-spacing:1.6px;line-height:18px;">VOTRE COMPTE CRIN SEREIN</p>
+                <h1 style="margin:0 0 24px;color:#263c32;font-family:Georgia,'Times New Roman',serif;font-size:32px;font-weight:400;line-height:39px;letter-spacing:-0.6px;">$heading</h1>
+                $paragraphs
+                $action
+                $expiry
+                <!-- Ce rappel accompagne aussi les notifications dépourvues de lien personnel. -->
+                <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" bgcolor="#e8ecdf" style="border-radius:12px;">
+                  <tr>
+                    <td style="padding:18px;">
+                      <p style="margin:0 0 6px;color:#315949;font-size:13px;font-weight:600;line-height:20px;">À garder en tête</p>
+                      <p style="margin:0;color:#56634f;font-size:13px;line-height:22px;">$notice</p>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td align="center" style="padding:24px 16px 0;">
+                <p style="margin:0;color:#637064;font-size:12px;line-height:20px;">Le carnet de soins de vos chevaux.</p>
+                <p style="margin:6px 0 0;color:#637064;font-size:11px;line-height:18px;">Message automatique de Crin Serein. Merci de ne pas répondre à cet email.</p>
+              </td>
+            </tr>
+          </table>
+          <!--[if mso]></td></tr></table><![endif]-->
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

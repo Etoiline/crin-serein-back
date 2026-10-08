@@ -1,5 +1,7 @@
 # Changelog
 
+## 0.2.0 - 2026-10-08
+
 - Add branded HTML account emails with inline logos, plain-text alternatives, and clearer guidance for existing accounts.
 
 - Add verified email accounts, deferred password setup, Argon2id, revocable sessions, CSRF protection, password recovery, and rate limits.

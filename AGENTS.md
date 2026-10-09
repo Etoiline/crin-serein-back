@@ -46,6 +46,9 @@ ne sont pas incrémentées automatiquement lors d'une validation.
 
 ## Création d'une release
 
+Dans le changelog, enchaîner les puces sans ligne vide entre elles. Conserver une
+ligne vide autour des titres de section, y compris lors des validations ordinaires.
+
 Ajouter un titre de version daté dans `CHANGELOG.md` uniquement lorsque l'utilisateur
 demande effectivement de créer une release.
 

@@ -1,12 +1,12 @@
 # Changelog
 
+- Normalize changelog list spacing and require consecutive bullets in agent instructions.
+
 ## 0.2.0 - 2026-10-08
 
 - Add branded HTML account emails with inline logos, plain-text alternatives, and clearer guidance for existing accounts.
-
 - Add verified email accounts, deferred password setup, Argon2id, revocable sessions, CSRF protection, password recovery, and rate limits.
 - Add private password and dual-confirmed email changes, session rotation, Mailpit testing, and PostgreSQL concurrency checks.
-
 - Automate backend checks with GitHub Actions and isolated Docker, Alembic, PostgreSQL permission, and TLS tests.
 
 ## 0.1.0 - 2026-10-07

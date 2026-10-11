@@ -24,6 +24,7 @@ from crin_serein import __version__
 from crin_serein.api.account_security import router as account_security_router
 from crin_serein.api.auth import router as auth_router
 from crin_serein.api.health import router as health_router
+from crin_serein.api.horses import router as horses_router
 from crin_serein.auth.emails import EmailSender, SmtpEmailSender
 from crin_serein.core.config import Settings, get_settings
 from crin_serein.db.session import create_database_engine
@@ -59,7 +60,7 @@ def create_app(
 
     application = FastAPI(
         title=configuration.app_name,
-        description="API Crin Serein : comptes, sessions et disponibilité du service.",
+        description="API Crin Serein : comptes, sessions, chevaux et disponibilité du service.",
         version=__version__,
         lifespan=lifespan,
     )
@@ -74,7 +75,7 @@ def create_app(
     async def protect_auth_responses(
         request: Request, call_next: RequestResponseEndpoint
     ) -> Response:
-        """Protéger les réponses /auth et atténuer les retours publics trop rapides.
+        """Protéger les réponses privées et atténuer les retours publics trop rapides.
 
         Les en-têtes s'appliquent aussi aux erreurs : aucune identité ne doit être
         réutilisée depuis un cache HTTP. L'horloge monotone mesure une durée sans
@@ -84,7 +85,7 @@ def create_app(
         """
         started = time.monotonic()
         response = await call_next(request)
-        if request.url.path.startswith("/auth/"):
+        if request.url.path.startswith("/auth/") or request.url.path.startswith("/horses"):
             response.headers["Cache-Control"] = "no-store"
             response.headers["Pragma"] = "no-cache"
             response.headers["Referrer-Policy"] = "no-referrer"
@@ -103,14 +104,14 @@ def create_app(
 
     @application.exception_handler(HTTPException)
     async def public_http_error(request: Request, error: HTTPException) -> JSONResponse:
-        """Uniformiser les refus /auth et conserver le contrat des routes de santé.
+        """Uniformiser les refus de compte et chevaux, sans changer les routes de santé.
 
         Les routes d'authentification produisent des codes publics structurés ;
         un refus du framework, tel qu'une méthode incorrecte, reçoit un texte
         générique. Les en-têtes utiles, notamment Retry-After, sont conservés.
         """
         content: dict[str, object]
-        if request.url.path.startswith("/auth/"):
+        if request.url.path.startswith("/auth/") or request.url.path.startswith("/horses"):
             detail = (
                 error.detail
                 if isinstance(error.detail, dict)
@@ -135,7 +136,7 @@ def create_app(
         mots de passe, liens, propriétés inconnues et détails des validateurs ne
         sont pas reproduits. OpenAPI annonce cette même enveloppe ErrorView.
         """
-        if request.url.path.startswith("/auth/"):
+        if request.url.path.startswith("/auth/") or request.url.path.startswith("/horses"):
             allowed = {
                 "email",
                 "password",
@@ -144,6 +145,10 @@ def create_app(
                 "remember_me",
                 "token",
             }
+            # Les erreurs métier ne recopient ni la saisie ni une propriété
+            # inconnue. Un conflit de précision naît au niveau du modèle entier.
+            if request.url.path.startswith("/horses"):
+                allowed = {"name", "birth_date", "birth_year", "sex", "breed", "notes", "horse_id"}
             fields = sorted(
                 {
                     str(item["loc"][-1])
@@ -151,6 +156,10 @@ def create_app(
                     if item["loc"] and str(item["loc"][-1]) in allowed
                 }
             )
+            if request.url.path.startswith("/horses") and any(
+                item["loc"] == ("body",) for item in error.errors()
+            ):
+                fields = sorted(set(fields) | {"birth_date", "birth_year"})
             return JSONResponse(
                 status_code=422,
                 content={
@@ -187,5 +196,6 @@ def create_app(
 
     application.include_router(auth_router)
     application.include_router(account_security_router)
+    application.include_router(horses_router)
     application.include_router(health_router)
     return application

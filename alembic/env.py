@@ -12,10 +12,11 @@ from alembic import context
 # Cet import déclare les tables des modèles dans Base.metadata. Sans lui, alembic
 # check ou autogenerate pourrait croire que les tables existantes n'ont plus de
 # modèle. F401 est ignoré car l'effet de déclaration est l'intention de l'import.
-from crin_serein.auth import models  # noqa: F401
+from crin_serein.auth import models as auth_models  # noqa: F401
 from crin_serein.core.config import get_settings
 from crin_serein.db.base import Base
 from crin_serein.db.session import create_database_engine
+from crin_serein.horses import models as horse_models  # noqa: F401
 
 configuration = context.config
 if configuration.config_file_name is not None:

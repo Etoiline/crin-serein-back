@@ -1,5 +1,7 @@
 # Changelog
 
+- Add owner-scoped horse CRUD endpoints, PostgreSQL storage, and birth and profile validation.
+- Protect permanent horse deletion with session, origin, and CSRF checks and confirm success only after database commit.
 - Normalize changelog list spacing and require consecutive bullets in agent instructions.
 
 ## 0.2.0 - 2026-10-08

@@ -24,7 +24,13 @@ Version de l'API : `0.2.0`, déclarée dans `pyproject.toml` et synchronisée av
 - Contrôles HTTP de santé du processus et de disponibilité de la base.
 - Dépendances verrouillées par Poetry et vérifications Pytest, Ruff et Mypy.
 
-Les fonctionnalités métier et leurs tables seront ajoutées après leur description détaillée.
+Le premier [carnet chevaux](../crin-serein-doc/chevaux.md) est validé le 11 octobre 2026 :
+liste, ajout, consultation, modification et suppression par le seul responsable authentifié.
+`DELETE /horses/{horse_id}` vérifie la session, l'origine et le CSRF puis confirme
+la suppression définitive par un `204` sans corps après le commit.
+`0005_horses` ajoute sa table sans modifier les comptes et sessions. Les soins et
+rappels seront ajoutés séparément. Le [guide de test](../crin-serein-doc/guides/tester-chevaux.md)
+décrit les essais sur PostgreSQL et le navigateur réels.
 
 ## Authentification validée
 

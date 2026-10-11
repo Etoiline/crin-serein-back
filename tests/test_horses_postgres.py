@@ -1,0 +1,143 @@
+"""Exercer le schéma migré et les chevaux sur PostgreSQL avec le rôle API limité.
+
+Les données portent un UUID propre à l'essai et le transport email reste fictif.
+Le nettoyage vise seulement ces comptes et leurs fiches, jamais les autres lignes.
+La pile CI neuve vérifie également le retour et la remontée de la migration.
+"""
+
+import os
+from collections.abc import Iterator
+from pathlib import Path
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, delete, select, text
+from sqlalchemy.exc import DataError, IntegrityError
+from sqlalchemy.orm import Session
+
+from crin_serein.auth.models import User
+from crin_serein.auth.security import now_utc
+from crin_serein.core.config import Settings
+from crin_serein.db.session import create_database_engine
+from crin_serein.horses.models import Horse
+from crin_serein.main import create_app
+from tests.auth_support import Mailbox, csrf_headers, login, post, register_verified
+
+pytestmark = [
+    pytest.mark.postgres,
+    pytest.mark.skipif(
+        os.environ.get("POSTGRES_SECURITY_TESTS") != "1",
+        reason="Lancer database-tests pour PostgreSQL",
+    ),
+]
+
+
+@pytest.fixture
+def horse_pg_engine() -> Iterator[Engine]:
+    """Utiliser le compte API et son certificat montés dans le service de tests."""
+    settings = Settings(
+        _env_file=None,
+        postgres_user=os.environ["POSTGRES_APP_USER"],
+        postgres_password_file=Path("/run/secrets/postgres_app_password"),
+    )
+    engine = create_database_engine(settings)
+    try:
+        yield engine
+    finally:
+        engine.dispose()
+
+
+def test_postgres_journey_isolation_and_constraints(horse_pg_engine: Engine) -> None:
+    """Vérifier persistance, isolation et refus SQL indépendants de Pydantic."""
+    label = uuid4().hex
+    emails = [f"horses-{index}-{label}@example.com" for index in range(2)]
+    settings = Settings(_env_file=None)
+    mailbox = Mailbox()
+    app = create_app(settings, horse_pg_engine, mailbox)
+    with TestClient(
+        app, client=(label, 50000), headers={"Origin": settings.public_web_url}
+    ) as client:
+        try:
+            register_verified(client, mailbox, emails[0])
+            assert login(client, emails[0]).status_code == 200
+            owner_id = UUID(client.get("/auth/me").json()["user"]["id"])
+            result = post(client, "/horses", {"name": "Serein", "birth_year": 2015})
+            assert result.status_code == 201
+            horse_id = result.json()["id"]
+            assert client.get(f"/horses/{horse_id}").json()["birth_year"] == 2015
+            updated = client.put(
+                f"/horses/{horse_id}",
+                json={"name": "Serein du pré", "birth_date": "2015-04-12", "notes": "Note réelle"},
+                headers=csrf_headers(client),
+            )
+            assert updated.status_code == 200
+            assert client.get("/horses").json() == [updated.json()]
+            with Session(horse_pg_engine) as database:
+                saved = database.get(Horse, UUID(horse_id))
+                assert saved is not None and saved.owner_id == owner_id and saved.birth_year is None
+                assert (
+                    database.execute(
+                        text("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")
+                    ).scalar_one()
+                    is True
+                )
+                for invalid in (
+                    {"name": " "},
+                    {"birth_date": "2015-04-12", "birth_year": 2015},
+                    {"birth_year": 0},
+                    {"sex": "invalid"},
+                    {"breed": "x" * 101},
+                    {"notes": "x" * 5001},
+                    {"owner_id": uuid4()},
+                ):
+                    values: dict[str, object] = {
+                        "owner_id": owner_id,
+                        "name": "Serein",
+                        "created_at": now_utc(),
+                        "updated_at": now_utc(),
+                        **invalid,
+                    }
+                    database.add(Horse(**values))
+                    # Une borne VARCHAR est un refus de type PostgreSQL ; les
+                    # autres cas exercent les contraintes CHECK ou de référence.
+                    expected = DataError if "breed" in invalid else IntegrityError
+                    with pytest.raises(expected):
+                        database.commit()
+                    database.rollback()
+            assert post(client, "/auth/logout", {}).status_code == 204
+            register_verified(client, mailbox, emails[1])
+            assert login(client, emails[1]).status_code == 200
+            assert client.get("/horses").json() == []
+            assert client.get(f"/horses/{horse_id}").status_code == 404
+            assert (
+                client.put(
+                    f"/horses/{horse_id}", json={"name": "Refusé"}, headers=csrf_headers(client)
+                ).status_code
+                == 404
+            )
+            assert (
+                client.delete(
+                    f"/horses/{horse_id}",
+                    headers={**csrf_headers(client), "Content-Type": "application/json"},
+                ).status_code
+                == 404
+            )
+            assert post(client, "/auth/logout", {}).status_code == 204
+            assert login(client, emails[0]).status_code == 200
+            assert client.get(f"/horses/{horse_id}").json() == updated.json()
+            deleted = client.delete(
+                f"/horses/{horse_id}",
+                headers={**csrf_headers(client), "Content-Type": "application/json"},
+            )
+            assert deleted.status_code == 204 and deleted.content == b""
+            assert client.get("/horses").json() == []
+            assert client.get(f"/horses/{horse_id}").status_code == 404
+            with Session(horse_pg_engine) as database:
+                assert database.get(Horse, UUID(horse_id)) is None
+        finally:
+            with Session(horse_pg_engine) as database:
+                owners = select(User.id).where(User.email.in_(emails))
+                database.execute(delete(Horse).where(Horse.owner_id.in_(owners)))
+                database.execute(delete(User).where(User.email.in_(emails)))
+                database.commit()

@@ -1,5 +1,9 @@
 # Changelog
 
+- Add eight care types and owner-scoped care history CRUD with optional cure end dates and validated inputs.
+- Store optional care prices in euros with exact cents, additive migrations, and PostgreSQL coverage.
+- Stabilize the untrusted PostgreSQL TLS certificate test with a distinct certificate authority.
+
 ## 0.3.0 - 2026-10-11
 
 - Add owner-scoped horse CRUD endpoints, PostgreSQL storage, and birth and profile validation.

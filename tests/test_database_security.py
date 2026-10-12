@@ -3,16 +3,20 @@
 import os
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import psycopg
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.x509.oid import NameOID
 from psycopg import sql
 from psycopg.errors import InsufficientPrivilege
 
 from crin_serein.core.config import Settings
-from scripts.initialize_local import create_local_certificates
 
 pytestmark = [
     pytest.mark.postgres,
@@ -190,9 +194,24 @@ def test_client_rejects_wrong_server_name(
 
 def test_client_rejects_untrusted_certificate(app_settings: Settings, tmp_path: Path) -> None:
     """Un certificat signé par une autre autorité ne doit pas être accepté."""
-    create_local_certificates(tmp_path)
-    # Selon OpenSSL, une autorité homonyme avec une autre clé produit l'une de ces erreurs TLS.
-    with pytest.raises(
-        psycopg.OperationalError, match="SSL error: (certificate verify failed|invalid padding)"
-    ):
-        connect(app_settings, sslrootcert=str(tmp_path / "postgres_ca.crt"))
+    # Un nom distinct évite qu'OpenSSL essaie une clé étrangère comme celle de
+    # l'émetteur réel, avec des erreurs RSA variables selon les clés aléatoires.
+    # L'autorité de test est valide ; seul le lien de confiance doit être refusé.
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Crin Serein untrusted test CA")])
+    now = datetime.now(UTC)
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(minutes=1))
+        .not_valid_after(now + timedelta(days=1))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+        .sign(key, hashes.SHA256())
+    )
+    untrusted_ca = tmp_path / "untrusted_ca.crt"
+    untrusted_ca.write_bytes(certificate.public_bytes(serialization.Encoding.PEM))
+    with pytest.raises(psycopg.OperationalError, match="SSL error: certificate verify failed"):
+        connect(app_settings, sslrootcert=str(untrusted_ca))

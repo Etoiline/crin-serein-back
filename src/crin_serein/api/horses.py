@@ -9,34 +9,19 @@ from uuid import UUID
 
 from fastapi import APIRouter, Response
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
 
 from crin_serein.auth.dependencies import CsrfSession, CurrentUser, Database
 from crin_serein.auth.schemas import ErrorView
 from crin_serein.auth.security import now_utc
-from crin_serein.auth.services import auth_error
 from crin_serein.horses.models import Horse
 from crin_serein.horses.schemas import HorseInput, HorseView
+from crin_serein.horses.services import owned_horse
 
 router = APIRouter(
     prefix="/horses",
     tags=["Chevaux"],
     responses={status: {"model": ErrorView} for status in (401, 403, 404, 415, 422, 503)},
 )
-
-
-def owned_horse(database: Session, horse_id: UUID, owner_id: UUID) -> Horse:
-    """Refuser de la même manière un cheval absent ou appartenant à autrui.
-
-    Le filtre SQL précède toute restitution ou mutation. Cela évite également
-    de charger une fiche étrangère en mémoire et de révéler son existence.
-    """
-    horse = database.scalar(select(Horse).where(Horse.id == horse_id, Horse.owner_id == owner_id))
-    if horse is None:
-        raise auth_error(
-            404, "horse_not_found", "Ce cheval est introuvable ou vous n'avez pas accès à sa fiche."
-        )
-    return horse
 
 
 @router.get("", response_model=list[HorseView])
@@ -97,10 +82,11 @@ def update_horse(
 
 @router.delete("/{horse_id}", status_code=204)
 def delete_horse(horse_id: UUID, database: Database, csrf: CsrfSession, user: CurrentUser) -> None:
-    """Supprimer uniquement la fiche du responsable et confirmer après le commit.
+    """Supprimer la fiche du responsable et ses soins, puis confirmer après le commit.
 
-    Aucun archivage ni effacement implicite du compte n'est introduit. Un refus
-    de propriété ou une panne conserve la fiche et ne renvoie jamais un succès.
+    La référence SQL CASCADE retire l'historique de cette fiche dans la même
+    transaction. Un refus de propriété ou une panne conserve la fiche et ses
+    soins sans confirmer de succès ; le compte et le catalogue sont conservés.
     """
     horse = owned_horse(database, horse_id, user.id)
     database.delete(horse)

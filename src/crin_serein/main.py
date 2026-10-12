@@ -23,11 +23,25 @@ from starlette.middleware.base import RequestResponseEndpoint
 from crin_serein import __version__
 from crin_serein.api.account_security import router as account_security_router
 from crin_serein.api.auth import router as auth_router
+from crin_serein.api.care import router as care_router
 from crin_serein.api.health import router as health_router
 from crin_serein.api.horses import router as horses_router
 from crin_serein.auth.emails import EmailSender, SmtpEmailSender
 from crin_serein.core.config import Settings, get_settings
 from crin_serein.db.session import create_database_engine
+
+
+def is_private_path(path: str) -> bool:
+    """Partager la protection des réponses de compte, chevaux, soins et catalogue."""
+    return path.startswith(("/auth/", "/horses", "/care-types"))
+
+
+def is_care_path(path: str) -> bool:
+    """Reconnaître les champs des soins sans confondre leur préfixe avec une fiche cheval."""
+    parts = path.strip("/").split("/")
+    return parts[0] == "care-types" or (
+        len(parts) >= 3 and parts[0] == "horses" and parts[2] == "care-events"
+    )
 
 
 def create_app(
@@ -60,7 +74,9 @@ def create_app(
 
     application = FastAPI(
         title=configuration.app_name,
-        description="API Crin Serein : comptes, sessions, chevaux et disponibilité du service.",
+        description=(
+            "API Crin Serein : comptes, sessions, chevaux, soins et disponibilité du service."
+        ),
         version=__version__,
         lifespan=lifespan,
     )
@@ -85,7 +101,7 @@ def create_app(
         """
         started = time.monotonic()
         response = await call_next(request)
-        if request.url.path.startswith("/auth/") or request.url.path.startswith("/horses"):
+        if is_private_path(request.url.path):
             response.headers["Cache-Control"] = "no-store"
             response.headers["Pragma"] = "no-cache"
             response.headers["Referrer-Policy"] = "no-referrer"
@@ -104,14 +120,14 @@ def create_app(
 
     @application.exception_handler(HTTPException)
     async def public_http_error(request: Request, error: HTTPException) -> JSONResponse:
-        """Uniformiser les refus de compte et chevaux, sans changer les routes de santé.
+        """Uniformiser les refus privés et du catalogue, sans changer les routes de santé.
 
         Les routes d'authentification produisent des codes publics structurés ;
         un refus du framework, tel qu'une méthode incorrecte, reçoit un texte
         générique. Les en-têtes utiles, notamment Retry-After, sont conservés.
         """
         content: dict[str, object]
-        if request.url.path.startswith("/auth/") or request.url.path.startswith("/horses"):
+        if is_private_path(request.url.path):
             detail = (
                 error.detail
                 if isinstance(error.detail, dict)
@@ -136,7 +152,7 @@ def create_app(
         mots de passe, liens, propriétés inconnues et détails des validateurs ne
         sont pas reproduits. OpenAPI annonce cette même enveloppe ErrorView.
         """
-        if request.url.path.startswith("/auth/") or request.url.path.startswith("/horses"):
+        if is_private_path(request.url.path):
             allowed = {
                 "email",
                 "password",
@@ -147,7 +163,20 @@ def create_app(
             }
             # Les erreurs métier ne recopient ni la saisie ni une propriété
             # inconnue. Un conflit de précision naît au niveau du modèle entier.
-            if request.url.path.startswith("/horses"):
+            care_request = is_care_path(request.url.path)
+            if care_request:
+                allowed = {
+                    "care_type_id",
+                    "care_date",
+                    "end_date",
+                    "professional",
+                    "product",
+                    "notes",
+                    "price",
+                    "horse_id",
+                    "care_id",
+                }
+            elif request.url.path.startswith("/horses"):
                 allowed = {"name", "birth_date", "birth_year", "sex", "breed", "notes", "horse_id"}
             fields = sorted(
                 {
@@ -156,8 +185,10 @@ def create_app(
                     if item["loc"] and str(item["loc"][-1]) in allowed
                 }
             )
-            if request.url.path.startswith("/horses") and any(
-                item["loc"] == ("body",) for item in error.errors()
+            if (
+                not care_request
+                and request.url.path.startswith("/horses")
+                and any(item["loc"] == ("body",) for item in error.errors())
             ):
                 fields = sorted(set(fields) | {"birth_date", "birth_year"})
             return JSONResponse(
@@ -197,5 +228,6 @@ def create_app(
     application.include_router(auth_router)
     application.include_router(account_security_router)
     application.include_router(horses_router)
+    application.include_router(care_router)
     application.include_router(health_router)
     return application

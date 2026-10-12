@@ -2,7 +2,8 @@
 
 Le responsable est une identité de compte stable, jamais une adresse email. Deux
 colonnes de naissance exclusives préservent la précision réellement connue : une
-année seule ne devient pas une date fictive. Les soins seront ajoutés séparément.
+année seule ne devient pas une date fictive. Les soins référencent leur cheval
+avec une cascade SQL afin d'être retirés lors de sa suppression explicite.
 """
 
 from datetime import date, datetime

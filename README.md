@@ -28,9 +28,28 @@ Le premier [carnet chevaux](../crin-serein-doc/chevaux.md) est validé le 11 oct
 liste, ajout, consultation, modification et suppression par le seul responsable authentifié.
 `DELETE /horses/{horse_id}` vérifie la session, l'origine et le CSRF puis confirme
 la suppression définitive par un `204` sans corps après le commit.
-`0005_horses` ajoute sa table sans modifier les comptes et sessions. Les soins et
-rappels seront ajoutés séparément. Le [guide de test](../crin-serein-doc/guides/tester-chevaux.md)
+`0005_horses` ajoute sa table sans modifier les comptes et sessions. Le [guide de test](../crin-serein-doc/guides/tester-chevaux.md)
 décrit les essais sur PostgreSQL et le navigateur réels.
+
+Les [champs et règles des soins](../crin-serein-doc/soins.md) sont confirmés le
+11 octobre 2026. L'étape 4 prépare les modèles `CareType` et `CareEvent` ainsi que
+`0006_care_events` : huit types prédéfinis, historique vide, contraintes et index.
+La suppression d'un cheval retire ses soins par cascade SQL ; le compte et le
+catalogue sont conservés. Le [guide de vérification](../crin-serein-doc/guides/tester-soins.md)
+décrit les essais des modèles et de la migration sur PostgreSQL isolé.
+L'étape 5 implémente `GET /care-types` et les opérations GET, POST, PUT et DELETE
+sous `/horses/{horse_id}/care-events`. L'historique est trié par date avec un filtre
+facultatif `care_type_id`. POST et PUT valident les sept champs retenus, réservent
+la fin au type Cure et refusent une date future de soin. PUT efface les champs
+facultatifs omis ; le commit précède les confirmations. Les lectures et écritures
+contrôlent le responsable en SQL, avec sessions, origine et CSRF réutilisés.
+Le catalogue et les soins portent `Cache-Control: no-store`, erreurs comprises.
+Swagger publie les contrats, et le guide décrit les essais HTTP et PostgreSQL.
+Le 12 octobre 2026, l'utilisateur confirme le prix facultatif en euros, au centime
+près et acceptant 0 €. `0007_care_price` ajoute `NUMERIC(10, 2)` sans réécrire
+les anciens soins. L'API refuse les prix négatifs ou trop précis et renvoie
+une chaîne à deux décimales ou `null`, pour conserver les centimes exacts.
+La saisie web et les rappels seront ajoutés aux étapes suivantes.
 
 ## Authentification validée
 

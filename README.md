@@ -49,7 +49,9 @@ Le 12 octobre 2026, l'utilisateur confirme le prix facultatif en euros, au centi
 près et acceptant 0 €. `0007_care_price` ajoute `NUMERIC(10, 2)` sans réécrire
 les anciens soins. L'API refuse les prix négatifs ou trop précis et renvoie
 une chaîne à deux décimales ou `null`, pour conserver les centimes exacts.
-La saisie web et les rappels seront ajoutés aux étapes suivantes.
+Le [parcours web des soins](../crin-serein-doc/soins.md#parcours-web-implémenté)
+propose désormais l'ajout, l'historique filtrable, la modification et la suppression.
+Les rappels seront ajoutés aux étapes suivantes.
 
 ## Authentification validée
 

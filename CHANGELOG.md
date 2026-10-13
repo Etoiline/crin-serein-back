@@ -1,5 +1,6 @@
 # Changelog
 
+- Add care text search across notes, products, and professionals, ignoring case and accents while preserving owner checks and combined filters.
 - Add owner-scoped account care listing with combined horse and type filters.
 - Link the implemented web care workflow from the backend overview.
 - Add eight care types and owner-scoped care history CRUD with optional cure end dates and validated inputs.

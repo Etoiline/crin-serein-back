@@ -175,6 +175,7 @@ def create_app(
                     "price",
                     "horse_id",
                     "care_id",
+                    "q",
                 }
             elif request.url.path.startswith("/horses"):
                 allowed = {"name", "birth_date", "birth_year", "sex", "breed", "notes", "horse_id"}

@@ -5,9 +5,10 @@ Les droits sont vérifiés en SQL, les écritures exigent le CSRF et la réussit
 HTTP attend le commit. Le catalogue est consultable sans opération de modification.
 """
 
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Query, Response
 from sqlalchemy import func, select
 
 from crin_serein.auth.dependencies import CsrfSession, CurrentUser, Database
@@ -15,6 +16,7 @@ from crin_serein.auth.schemas import ErrorView
 from crin_serein.auth.security import now_utc
 from crin_serein.care.models import CareEvent, CareType
 from crin_serein.care.schemas import CareInput, CareTypeView, CareView
+from crin_serein.care.search import care_search_condition
 from crin_serein.care.services import owned_care, validate_care_type
 from crin_serein.horses.models import Horse
 from crin_serein.horses.services import owned_horse
@@ -38,8 +40,9 @@ def list_account_care_events(
     user: CurrentUser,
     horse_id: UUID | None = None,
     care_type_id: UUID | None = None,
+    q: Annotated[str, Query(max_length=200, pattern=r"^[^\x00]*$")] = "",
 ) -> list[CareView]:
-    """Regrouper les soins du seul responsable avec deux filtres cumulables.
+    """Regrouper les soins du seul responsable avec filtres et recherche cumulables.
 
     La jointure limite les lignes avant leur chargement. Un cheval filtré étranger
     reçoit le même refus qu'un cheval absent ; aucun identifiant de compte n'est accepté.
@@ -55,6 +58,7 @@ def list_account_care_events(
     if care_type_id is not None:
         validate_care_type(database, care_type_id)
         statement = statement.where(CareEvent.care_type_id == care_type_id)
+    statement = statement.where(care_search_condition(q))
     events = database.scalars(
         statement.order_by(CareEvent.care_date.desc(), CareEvent.created_at.desc(), CareEvent.id)
     )
@@ -67,13 +71,15 @@ def list_care_events(
     database: Database,
     user: CurrentUser,
     care_type_id: UUID | None = None,
+    q: Annotated[str, Query(max_length=200, pattern=r"^[^\x00]*$")] = "",
 ) -> list[CareView]:
-    """Lire le cheval autorisé puis trier son historique, avec un filtre facultatif."""
+    """Lire le cheval autorisé puis trier les soins correspondant au type et à la recherche."""
     owned_horse(database, horse_id, user.id)
     statement = select(CareEvent).where(CareEvent.horse_id == horse_id)
     if care_type_id is not None:
         validate_care_type(database, care_type_id)
         statement = statement.where(CareEvent.care_type_id == care_type_id)
+    statement = statement.where(care_search_condition(q))
     events = database.scalars(
         statement.order_by(CareEvent.care_date.desc(), CareEvent.created_at.desc(), CareEvent.id)
     )

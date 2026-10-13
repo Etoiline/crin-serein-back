@@ -48,6 +48,11 @@ La lecture privée `GET /care-events` regroupe les soins de tous les chevaux du
 responsable connecté. Ses paramètres facultatifs `horse_id` et `care_type_id`
 se combinent ; la jointure SQL exclut les autres comptes avant chargement.
 Elle réutilise les tables et les contrats existants.
+Les deux lectures d'historique acceptent aussi `q`, limité à 200 caractères.
+Chaque mot doit figurer dans les notes, le produit ou le professionnel, sans
+distinction de casse ou d'accents, avec les filtres de cheval et de type conservés.
+Les caractères de LIKE sont traités littéralement. Les fonctions natives de
+PostgreSQL effectuent le filtre avant chargement, sans migration supplémentaire.
 Swagger publie les contrats, et le guide décrit les essais HTTP et PostgreSQL.
 Le 12 octobre 2026, l'utilisateur confirme le prix facultatif en euros, au centime
 près et acceptant 0 €. `0007_care_price` ajoute `NUMERIC(10, 2)` sans réécrire

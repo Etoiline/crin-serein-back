@@ -176,6 +176,81 @@ def test_care_constraints_and_owned_horse_deletion(care_pg_engine: Engine) -> No
                 database.commit()
 
 
+def test_postgres_search_accents_literals_filters_and_owner(care_pg_engine: Engine) -> None:
+    """Exercer les fonctions natives sous le rôle API, sans extension ni lecture étrangère."""
+    label = uuid4().hex
+    emails = [f"care-search-{index}-{label}@example.com" for index in range(2)]
+    settings = Settings(_env_file=None)
+    mailbox = Mailbox()
+    with TestClient(
+        create_app(settings, care_pg_engine, mailbox),
+        client=(label, 50000),
+        headers={"Origin": settings.public_web_url},
+    ) as client:
+        try:
+            register_verified(client, mailbox, emails[0])
+            assert login(client, emails[0]).status_code == 200
+            types = {item["code"]: item["id"] for item in client.get("/care-types").json()}
+            horse_id = post(client, "/horses", {"name": "Serein"}).json()["id"]
+            path = f"/horses/{horse_id}/care-events"
+            values = {
+                "care_type_id": types["cure"],
+                "care_date": "2020-01-01",
+                "professional": "ÉLODIE Camille",
+                "product": "Argile Cœur",
+                "notes": "E\u0301tat amélioré, œdème, lot_1, remise 50%, a/b.",
+            }
+            created = post(client, path, values)
+            assert created.status_code == 201
+            expected = created.json()
+            post(
+                client,
+                path,
+                values | {"professional": "Autre", "product": None, "notes": "lot-1 50X ab"},
+            )
+            post(client, path, values | {"professional": None, "product": None, "notes": None})
+            for route in (path, "/care-events"):
+                for query in (
+                    "elodie",
+                    "ÉLODIE",
+                    "etat",
+                    "oedeme",
+                    "coeur",
+                    "camille argile",
+                    "  ARGILE\tœdème  ",
+                    "50%",
+                    "lot_1",
+                    "a/b",
+                ):
+                    response = client.get(route, params={"q": query})
+                    assert response.status_code == 200, response.text
+                    assert response.json() == [expected]
+                assert client.get(route, params={"q": "' OR 1=1 --"}).json() == []
+            assert client.get(
+                "/care-events",
+                params={"horse_id": horse_id, "care_type_id": types["cure"], "q": "argile"},
+            ).json() == [expected]
+            assert (
+                client.get(path, params={"care_type_id": types["marechal"], "q": "argile"}).json()
+                == []
+            )
+            assert post(client, "/auth/logout", {}).status_code == 204
+            register_verified(client, mailbox, emails[1])
+            assert login(client, emails[1]).status_code == 200
+            assert client.get("/care-events", params={"q": "camille argile"}).json() == []
+            assert client.get(path, params={"q": "argile"}).status_code == 404
+            assert (
+                client.get("/care-events", params={"horse_id": horse_id, "q": "argile"}).status_code
+                == 404
+            )
+        finally:
+            with Session(care_pg_engine) as database:
+                owners = select(User.id).where(User.email.in_(emails))
+                database.execute(delete(Horse).where(Horse.owner_id.in_(owners)))
+                database.execute(delete(User).where(User.email.in_(emails)))
+                database.commit()
+
+
 def test_postgres_care_api_journey(care_pg_engine: Engine) -> None:
     """Suivre les six routes avec la base migrée, le rôle API et deux comptes fictifs."""
     label = uuid4().hex

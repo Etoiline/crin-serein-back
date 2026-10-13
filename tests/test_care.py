@@ -7,7 +7,8 @@ Les erreurs contrôlent aussi l'absence d'écriture et de données privées expo
 
 from datetime import timedelta
 from decimal import Decimal
-from typing import Any
+from sqlite3 import Connection
+from typing import Any, cast
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import pytest
@@ -19,6 +20,7 @@ from sqlalchemy.orm import Session
 from crin_serein.auth.models import AuthSession
 from crin_serein.auth.security import now_utc
 from crin_serein.care.models import CareEvent, CareType
+from crin_serein.care.search import normalize_care_text
 from crin_serein.core.config import Settings
 from tests.auth_support import Mailbox, csrf_headers, login, post, register_verified
 
@@ -26,6 +28,12 @@ from tests.auth_support import Mailbox, csrf_headers, login, post, register_veri
 @pytest.fixture
 def care_types(database_engine: Engine) -> dict[str, str]:
     """Préparer les huit références fictives ; le serveur de production utilise Alembic."""
+    # SQLite ne possède pas le pliage Unicode de PostgreSQL. Sa fonction locale
+    # garde les tests HTTP représentatifs ; la pile PostgreSQL teste le SQL réel.
+    with database_engine.connect() as connection:
+        cast(Connection, connection.connection.driver_connection).create_function(
+            "crin_care_text", 1, normalize_care_text, deterministic=True
+        )
     catalog = {
         "marechal": "Maréchal",
         "vaccin": "Vaccin",
@@ -234,6 +242,8 @@ def test_account_care_history_excludes_foreign_accounts(
         own_horse = post(other, "/horses", {"name": "Autre"}).json()["id"]
         own_care = post(other, f"/horses/{own_horse}/care-events", care_input(care_types)).json()
         assert other.get("/care-events").json() == [own_care]
+        assert other.get("/care-events", params={"q": "prive"}).json() == []
+        assert care_client.get("/care-events", params={"q": "PRIVÉ"}).json() == [private_care]
         assert other.get("/care-events", params={"care_type_id": care_types["cure"]}).json() == [
             own_care
         ]
@@ -243,6 +253,99 @@ def test_account_care_history_excludes_foreign_accounts(
         assert foreign.json() == missing.json()
         assert foreign.headers["Cache-Control"] == "no-store"
         assert care_client.get("/care-events").json() == [private_care]
+
+
+@pytest.mark.parametrize("account_view", [True, False])
+@pytest.mark.parametrize(
+    "query",
+    ["cam", "ÉLODIE", "argile", "oedeme", "COEUR", "camille argile", "  ARGILE\tœdème  "],
+)
+def test_search_matches_all_words_across_text_fields(
+    care_client: TestClient,
+    horse_id: str,
+    care_types: dict[str, str],
+    account_view: bool,
+    query: str,
+) -> None:
+    """Chercher les trois champs, accents composés ou séparés, fragments et mots cumulés."""
+    path = f"/horses/{horse_id}/care-events"
+    expected = post(
+        care_client,
+        path,
+        care_input(
+            care_types,
+            professional="Camille ÉLODIE",
+            product="Argile Cœur",
+            notes="Œdème ; e\u0301tat amélioré.",
+        ),
+    ).json()
+    post(care_client, path, care_input(care_types, product="Argile", notes="Sans autre mot"))
+    post(care_client, path, care_input(care_types))
+    response = care_client.get("/care-events" if account_view else path, params={"q": query})
+    assert response.status_code == 200 and response.headers["Cache-Control"] == "no-store"
+    if query == "argile":
+        assert expected["id"] in {item["id"] for item in response.json()}
+        assert len(response.json()) == 2
+    else:
+        assert response.json() == [expected]
+    assert care_client.get(path, params={"q": "eTAT"}).json() == [expected]
+    assert care_client.get(path, params={"q": "camille absent"}).json() == []
+
+
+def test_search_combines_horse_type_and_preserves_date_order(
+    care_client: TestClient, horse_id: str, care_types: dict[str, str]
+) -> None:
+    """Cumuler les filtres et remettre toute la liste pour une recherche vide ou blanche."""
+    path = f"/horses/{horse_id}/care-events"
+    first = post(care_client, path, care_input(care_types, professional="Camille")).json()
+    recent = post(
+        care_client,
+        path,
+        care_input(
+            care_types,
+            professional="Camille",
+            care_date="2020-02-01",
+            care_type_id=care_types["marechal"],
+        ),
+    ).json()
+    second_horse = post(care_client, "/horses", {"name": "Autre"}).json()["id"]
+    post(
+        care_client,
+        f"/horses/{second_horse}/care-events",
+        care_input(care_types, professional="Camille"),
+    )
+    filters = {"horse_id": horse_id, "care_type_id": care_types["cure"], "q": "camille"}
+    assert care_client.get("/care-events", params=filters).json() == [first]
+    assert care_client.get(path, params={"q": "camille"}).json() == [recent, first]
+    assert care_client.get(
+        path, params={"care_type_id": care_types["cure"], "q": "camille"}
+    ).json() == [first]
+    for query in ("", " \t\n ", " " * 200):
+        assert care_client.get(path, params={"q": query}).json() == [recent, first]
+
+
+@pytest.mark.parametrize("query", ["50%", "lot_1", "a/b", "' OR 1=1 --", "\\"])
+def test_search_treats_sql_characters_as_literal_text(
+    care_client: TestClient, horse_id: str, care_types: dict[str, str], query: str
+) -> None:
+    """Empêcher les jokers et caractères spéciaux d'élargir une recherche."""
+    path = f"/horses/{horse_id}/care-events"
+    expected = post(care_client, path, care_input(care_types, notes=f"Valeur {query}")).json()
+    post(care_client, path, care_input(care_types, notes="50X lot-1 ab Valeur"))
+    for route in (path, "/care-events"):
+        assert care_client.get(route, params={"q": query}).json() == [expected]
+
+
+@pytest.mark.parametrize("query", ["x" * 201, "texte\x00"])
+def test_search_rejects_unbounded_or_invalid_text(
+    care_client: TestClient, horse_id: str, query: str
+) -> None:
+    """Borner la saisie et signaler q avant de transmettre un texte nul à PostgreSQL."""
+    for route in (f"/horses/{horse_id}/care-events", "/care-events"):
+        response = care_client.get(route, params={"q": query})
+        assert response.status_code == 422
+        assert response.json()["error"]["fields"] == ["q"]
+        assert response.headers["Cache-Control"] == "no-store"
 
 
 def test_optional_empty_fields_and_exact_text_limits(

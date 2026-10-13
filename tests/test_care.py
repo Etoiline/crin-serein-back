@@ -175,6 +175,76 @@ def test_history_order_filter_and_duplicate_day(
         assert response.json()["error"]["fields"] == ["care_type_id"]
 
 
+def test_account_care_history_combines_both_filters(
+    care_client: TestClient, horse_id: str, care_types: dict[str, str]
+) -> None:
+    """Regrouper les chevaux, trier leurs soins et combiner cheval et type."""
+    assert care_client.get("/care-events").json() == []
+    second_horse = post(care_client, "/horses", {"name": "Rivage"}).json()["id"]
+    first = post(
+        care_client, f"/horses/{horse_id}/care-events", care_input(care_types, price="85.50")
+    ).json()
+    recent = post(
+        care_client,
+        f"/horses/{second_horse}/care-events",
+        care_input(care_types, care_date="2020-02-01", care_type_id=care_types["marechal"]),
+    ).json()
+    cure = post(care_client, f"/horses/{second_horse}/care-events", care_input(care_types)).json()
+    response = care_client.get("/care-events")
+    assert response.status_code == 200 and response.headers["Cache-Control"] == "no-store"
+    assert response.json() == [recent, cure, first]
+    assert care_client.get("/care-events", params={"horse_id": horse_id}).json() == [first]
+    assert care_client.get("/care-events", params={"care_type_id": care_types["cure"]}).json() == [
+        cure,
+        first,
+    ]
+    assert care_client.get(
+        "/care-events", params={"horse_id": second_horse, "care_type_id": care_types["cure"]}
+    ).json() == [cure]
+    assert (
+        care_client.get(
+            "/care-events", params={"horse_id": horse_id, "care_type_id": care_types["marechal"]}
+        ).json()
+        == []
+    )
+    for field in ("horse_id", "care_type_id"):
+        invalid = care_client.get("/care-events", params={field: "invalid"})
+        assert invalid.status_code == 422 and invalid.json()["error"]["fields"] == [field]
+        assert invalid.headers["Cache-Control"] == "no-store"
+    unknown_type = care_client.get("/care-events", params={"care_type_id": str(uuid4())})
+    assert unknown_type.status_code == 422
+    assert unknown_type.json()["error"]["fields"] == ["care_type_id"]
+
+
+def test_account_care_history_excludes_foreign_accounts(
+    care_client: TestClient,
+    horse_id: str,
+    care_types: dict[str, str],
+    mailbox: Mailbox,
+    settings: Settings,
+) -> None:
+    """Ne jamais retourner les soins d'autrui, même avec un type partagé."""
+    private_care = post(
+        care_client, f"/horses/{horse_id}/care-events", care_input(care_types, notes="Privé")
+    ).json()
+    with TestClient(care_client.app, headers={"Origin": settings.public_web_url}) as other:
+        register_verified(other, mailbox, "autre@example.com")
+        assert login(other, "autre@example.com").status_code == 200
+        assert other.get("/care-events").json() == []
+        own_horse = post(other, "/horses", {"name": "Autre"}).json()["id"]
+        own_care = post(other, f"/horses/{own_horse}/care-events", care_input(care_types)).json()
+        assert other.get("/care-events").json() == [own_care]
+        assert other.get("/care-events", params={"care_type_id": care_types["cure"]}).json() == [
+            own_care
+        ]
+        foreign = other.get("/care-events", params={"horse_id": horse_id})
+        missing = other.get("/care-events", params={"horse_id": str(uuid4())})
+        assert foreign.status_code == missing.status_code == 404
+        assert foreign.json() == missing.json()
+        assert foreign.headers["Cache-Control"] == "no-store"
+        assert care_client.get("/care-events").json() == [private_care]
+
+
 def test_optional_empty_fields_and_exact_text_limits(
     care_client: TestClient, horse_id: str, care_types: dict[str, str]
 ) -> None:
@@ -415,7 +485,7 @@ def test_absent_expired_and_revoked_sessions_are_rejected(
     """Protéger le catalogue et les cinq opérations, y compris après une expiration."""
     path = f"/horses/{uuid4()}/care-events"
     detail = f"{path}/{uuid4()}"
-    for target in ("/care-types", path, detail):
+    for target in ("/care-types", "/care-events", path, detail):
         assert auth_client.get(target).status_code == 401
     assert post(auth_client, path, care_input(care_types)).status_code == 401
     assert put_care(auth_client, detail, care_input(care_types)).status_code == 401
@@ -427,7 +497,7 @@ def test_absent_expired_and_revoked_sessions_are_rejected(
         assert current is not None
         current.last_seen_at = now_utc() - timedelta(hours=2)
         database.commit()
-    for target in ("/care-types", path, detail):
+    for target in ("/care-types", "/care-events", path, detail):
         assert auth_client.get(target).status_code == 401
     assert post(auth_client, path, care_input(care_types)).status_code == 401
     assert put_care(auth_client, detail, care_input(care_types)).status_code == 401
@@ -435,6 +505,7 @@ def test_absent_expired_and_revoked_sessions_are_rejected(
     assert login(auth_client).status_code == 200
     assert post(auth_client, "/auth/logout", {}).status_code == 204
     assert auth_client.get("/care-types").status_code == 401
+    assert auth_client.get("/care-events").status_code == 401
 
 
 @pytest.mark.parametrize("operation", ["create", "update", "delete"])
@@ -487,6 +558,7 @@ def test_invalid_body_and_openapi_use_care_contracts(
     schema = care_client.get("/openapi.json").json()
     paths = schema["paths"]
     assert set(paths["/care-types"]) == {"get"}
+    assert set(paths["/care-events"]) == {"get"}
     assert set(paths["/horses/{horse_id}/care-events"]) == {"get", "post"}
     assert set(paths["/horses/{horse_id}/care-events/{care_id}"]) == {"get", "put", "delete"}
     assert set(schema["components"]["schemas"]["CareInput"]["required"]) == {

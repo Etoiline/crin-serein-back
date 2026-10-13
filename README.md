@@ -44,6 +44,10 @@ la fin au type Cure et refusent une date future de soin. PUT efface les champs
 facultatifs omis ; le commit précède les confirmations. Les lectures et écritures
 contrôlent le responsable en SQL, avec sessions, origine et CSRF réutilisés.
 Le catalogue et les soins portent `Cache-Control: no-store`, erreurs comprises.
+La lecture privée `GET /care-events` regroupe les soins de tous les chevaux du
+responsable connecté. Ses paramètres facultatifs `horse_id` et `care_type_id`
+se combinent ; la jointure SQL exclut les autres comptes avant chargement.
+Elle réutilise les tables et les contrats existants.
 Swagger publie les contrats, et le guide décrit les essais HTTP et PostgreSQL.
 Le 12 octobre 2026, l'utilisateur confirme le prix facultatif en euros, au centime
 près et acceptant 0 €. `0007_care_price` ajoute `NUMERIC(10, 2)` sans réécrire
@@ -104,6 +108,18 @@ Le port API `8001` est publié sur la machine locale par défaut. Pour un client
 une API lancée depuis Windows, ajouter `-f compose.yaml -f compose.db-local.yaml`
 aux commandes Compose : PostgreSQL devient accessible sur `127.0.0.1:5434`, avec TLS.
 Ces ports évitent ceux d'AionFit et sont réglables dans `.env`.
+
+Après une mise à jour ajoutant des migrations, le rechargement des sources de
+l'API ne met pas la base à jour. Le service ponctuel `migrations` déjà terminé
+doit être relancé explicitement. Pour la pile locale avec Mailpit déjà démarrée :
+
+```powershell
+# Appliquer les nouvelles migrations à la base locale existante.
+docker compose -f compose.yaml -f compose.mail-local.yaml run --rm --no-deps migrations alembic upgrade head
+```
+
+Le [guide des soins](../crin-serein-doc/guides/tester-soins.md#soins-indisponibles-en-local)
+décrit le diagnostic si les chevaux fonctionnent mais que les soins sont indisponibles.
 
 ## Vérifications
 

@@ -212,6 +212,10 @@ def test_postgres_care_api_journey(care_pg_engine: Engine) -> None:
             assert client.get(detail).json() == care
             assert care["price"] == "0.10"
             assert client.get(path, params={"care_type_id": types["cure"]}).json() == [care]
+            assert client.get("/care-events").json() == [care]
+            assert client.get(
+                "/care-events", params={"horse_id": horse_id, "care_type_id": types["cure"]}
+            ).json() == [care]
             with Session(care_pg_engine) as database:
                 saved = database.get(CareEvent, UUID(care["id"]))
                 assert saved is not None and str(saved.horse_id) == horse_id
@@ -255,9 +259,15 @@ def test_postgres_care_api_journey(care_pg_engine: Engine) -> None:
             assert client.get(path, params={"care_type_id": types["marechal"]}).json() == [updated]
             kept_path = f"/horses/{kept_horse}/care-events"
             kept = post(client, kept_path, replacement).json()
+            assert {item["id"] for item in client.get("/care-events").json()} == {
+                updated["id"],
+                kept["id"],
+            }
             assert post(client, "/auth/logout", {}).status_code == 204
             register_verified(client, mailbox, emails[1])
             assert login(client, emails[1]).status_code == 200
+            assert client.get("/care-events").json() == []
+            assert client.get("/care-events", params={"horse_id": horse_id}).status_code == 404
             assert client.get(path).status_code == 404
             assert client.get(detail).status_code == 404
             assert post(client, path, replacement).status_code == 404
@@ -281,6 +291,7 @@ def test_postgres_care_api_journey(care_pg_engine: Engine) -> None:
             assert client.get(path).json() == []
             assert client.get(f"/horses/{horse_id}").status_code == 200
             assert client.get(kept_path).json() == [kept]
+            assert client.get("/care-events").json() == [kept]
             assert len(client.get("/care-types").json()) == 8
         finally:
             with Session(care_pg_engine) as database:

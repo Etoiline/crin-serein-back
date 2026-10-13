@@ -33,13 +33,13 @@ from crin_serein.db.session import create_database_engine
 
 def is_private_path(path: str) -> bool:
     """Partager la protection des réponses de compte, chevaux, soins et catalogue."""
-    return path.startswith(("/auth/", "/horses", "/care-types"))
+    return path.startswith(("/auth/", "/horses", "/care-types", "/care-events"))
 
 
 def is_care_path(path: str) -> bool:
     """Reconnaître les champs des soins sans confondre leur préfixe avec une fiche cheval."""
     parts = path.strip("/").split("/")
-    return parts[0] == "care-types" or (
+    return parts[0] in ("care-types", "care-events") or (
         len(parts) >= 3 and parts[0] == "horses" and parts[2] == "care-events"
     )
 

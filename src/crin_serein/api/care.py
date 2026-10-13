@@ -1,4 +1,4 @@
-"""Exposer le catalogue et le parcours complet des soins par cheval.
+"""Exposer le catalogue, la vue regroupée et le parcours des soins par cheval.
 
 Les lectures privées et les mutations réutilisent les sessions existantes.
 Les droits sont vérifiés en SQL, les écritures exigent le CSRF et la réussite
@@ -16,6 +16,7 @@ from crin_serein.auth.security import now_utc
 from crin_serein.care.models import CareEvent, CareType
 from crin_serein.care.schemas import CareInput, CareTypeView, CareView
 from crin_serein.care.services import owned_care, validate_care_type
+from crin_serein.horses.models import Horse
 from crin_serein.horses.services import owned_horse
 
 router = APIRouter(
@@ -29,6 +30,35 @@ def list_care_types(database: Database, user: CurrentUser) -> list[CareTypeView]
     """Présenter le catalogue commun par libellé, uniquement après authentification."""
     types = database.scalars(select(CareType).order_by(func.lower(CareType.label), CareType.id))
     return [CareTypeView.model_validate(care_type) for care_type in types]
+
+
+@router.get("/care-events", response_model=list[CareView])
+def list_account_care_events(
+    database: Database,
+    user: CurrentUser,
+    horse_id: UUID | None = None,
+    care_type_id: UUID | None = None,
+) -> list[CareView]:
+    """Regrouper les soins du seul responsable avec deux filtres cumulables.
+
+    La jointure limite les lignes avant leur chargement. Un cheval filtré étranger
+    reçoit le même refus qu'un cheval absent ; aucun identifiant de compte n'est accepté.
+    """
+    statement = (
+        select(CareEvent)
+        .join(Horse, Horse.id == CareEvent.horse_id)
+        .where(Horse.owner_id == user.id)
+    )
+    if horse_id is not None:
+        owned_horse(database, horse_id, user.id)
+        statement = statement.where(CareEvent.horse_id == horse_id)
+    if care_type_id is not None:
+        validate_care_type(database, care_type_id)
+        statement = statement.where(CareEvent.care_type_id == care_type_id)
+    events = database.scalars(
+        statement.order_by(CareEvent.care_date.desc(), CareEvent.created_at.desc(), CareEvent.id)
+    )
+    return [CareView.model_validate(care) for care in events]
 
 
 @router.get("/horses/{horse_id}/care-events", response_model=list[CareView])

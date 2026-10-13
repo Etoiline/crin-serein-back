@@ -1,5 +1,6 @@
 # Changelog
 
+- Add owner-scoped account care listing with combined horse and type filters.
 - Link the implemented web care workflow from the backend overview.
 - Add eight care types and owner-scoped care history CRUD with optional cure end dates and validated inputs.
 - Store optional care prices in euros with exact cents, additive migrations, and PostgreSQL coverage.

@@ -18,6 +18,7 @@ from crin_serein.core.config import get_settings
 from crin_serein.db.base import Base
 from crin_serein.db.session import create_database_engine
 from crin_serein.horses import models as horse_models  # noqa: F401
+from crin_serein.reminders import models as reminder_models  # noqa: F401
 
 configuration = context.config
 if configuration.config_file_name is not None:

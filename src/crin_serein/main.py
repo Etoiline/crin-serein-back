@@ -26,14 +26,15 @@ from crin_serein.api.auth import router as auth_router
 from crin_serein.api.care import router as care_router
 from crin_serein.api.health import router as health_router
 from crin_serein.api.horses import router as horses_router
+from crin_serein.api.reminders import router as reminders_router
 from crin_serein.auth.emails import EmailSender, SmtpEmailSender
 from crin_serein.core.config import Settings, get_settings
 from crin_serein.db.session import create_database_engine
 
 
 def is_private_path(path: str) -> bool:
-    """Partager la protection des réponses de compte, chevaux, soins et catalogue."""
-    return path.startswith(("/auth/", "/horses", "/care-types", "/care-events"))
+    """Partager la protection des réponses de compte, chevaux, soins, rappels et catalogue."""
+    return path.startswith(("/auth/", "/horses", "/care-types", "/care-events", "/care-reminders"))
 
 
 def is_care_path(path: str) -> bool:
@@ -41,6 +42,14 @@ def is_care_path(path: str) -> bool:
     parts = path.strip("/").split("/")
     return parts[0] in ("care-types", "care-events") or (
         len(parts) >= 3 and parts[0] == "horses" and parts[2] == "care-events"
+    )
+
+
+def is_reminder_path(path: str) -> bool:
+    """Identifier les contrats de rappel indépendamment des champs de fiche cheval."""
+    parts = path.strip("/").split("/")
+    return parts[0] == "care-reminders" or (
+        len(parts) >= 3 and parts[0] == "horses" and parts[2] == "care-reminders"
     )
 
 
@@ -75,7 +84,8 @@ def create_app(
     application = FastAPI(
         title=configuration.app_name,
         description=(
-            "API Crin Serein : comptes, sessions, chevaux, soins et disponibilité du service."
+            "API Crin Serein : comptes, sessions, chevaux, soins, rappels "
+            "et disponibilité du service."
         ),
         version=__version__,
         lifespan=lifespan,
@@ -164,7 +174,18 @@ def create_app(
             # Les erreurs métier ne recopient ni la saisie ni une propriété
             # inconnue. Un conflit de précision naît au niveau du modèle entier.
             care_request = is_care_path(request.url.path)
-            if care_request:
+            reminder_request = is_reminder_path(request.url.path)
+            if reminder_request:
+                allowed = {
+                    "horse_id",
+                    "reminder_id",
+                    "care_type_id",
+                    "due_date",
+                    "automatic",
+                    "frequency_interval",
+                    "frequency_unit",
+                }
+            elif care_request:
                 allowed = {
                     "care_type_id",
                     "care_date",
@@ -188,6 +209,7 @@ def create_app(
             )
             if (
                 not care_request
+                and not reminder_request
                 and request.url.path.startswith("/horses")
                 and any(item["loc"] == ("body",) for item in error.errors())
             ):
@@ -230,5 +252,6 @@ def create_app(
     application.include_router(account_security_router)
     application.include_router(horses_router)
     application.include_router(care_router)
+    application.include_router(reminders_router)
     application.include_router(health_router)
     return application

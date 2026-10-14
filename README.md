@@ -60,7 +60,7 @@ les anciens soins. L'API refuse les prix négatifs ou trop précis et renvoie
 une chaîne à deux décimales ou `null`, pour conserver les centimes exacts.
 Le [parcours web des soins](../crin-serein-doc/soins.md#parcours-web-implémenté)
 propose désormais l'ajout, l'historique filtrable, la modification et la suppression.
-Les rappels seront ajoutés aux étapes suivantes.
+La configuration des rappels est validée et décrite ci-dessous.
 
 ## Authentification validée
 
@@ -89,6 +89,29 @@ complet, les expirations, la révocation et les contrôles PostgreSQL isolés.
 Sans transport explicite, les demandes nécessitant un email sont refusées avant mutation.
 `compose.smtp.yaml` prépare un fournisseur STARTTLS vérifié et un secret réservé à l'API,
 sans le configurer ni l'activer lors des essais.
+
+## Configuration des rappels validée
+
+La première étape des [rappels](../crin-serein-doc/rappels.md) est implémentée le
+13 octobre 2026 à la demande de l'utilisateur. `0008_care_reminders` ajoute les
+échéances, séparées des soins réalisés, avec date et fréquence facultative en jours,
+semaines ou mois. `0009_automatic_reminders` ajoute **Après le dernier soin** et
+l'unité année. Le calcul suit la date réelle maximale du même cheval et type,
+y compris après correction ou suppression. Sans premier soin, le réglage reste
+en attente. `GET /care-reminders` consulte le compte avec filtres de cheval
+et de type ; `POST /horses/{horse_id}/care-reminders` enregistre après commit, et
+le détail se relit sous ce même chemin suivi de l'identifiant. Un aperçu est
+accessible sous `/preview` ; `PUT` modifie et `DELETE` désactive un rappel.
+`GET /care-reminders/preview` prévisualise tous les chevaux du compte et
+`POST /care-reminders/automatic` enregistre une règle générale persistante avec
+`0010_general_reminders`. Les chevaux actuels et futurs l’héritent, sauf lorsqu’un
+réglage spécifique du même type est présent. Supprimer ce dernier retrouve le
+réglage général actuel. `GET /care-reminders/general` présente ces règles communes
+et `DELETE /care-reminders/general/{id}` retire seulement le réglage général.
+Une seule règle automatique existe par cheval et type. Les sessions, CSRF,
+contrôles SQL et refus publics sont réutilisés. La suppression du cheval retire ses
+rappels par cascade. Ces contrats et la présentation web sont validés le 14 octobre 2026 ;
+les notifications et le parcours de réalisation depuis un rappel restent à développer.
 
 ## Démarrage avec Docker
 

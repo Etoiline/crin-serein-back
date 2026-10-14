@@ -1,5 +1,7 @@
 # Changelog
 
+- Add owner-scoped manual reminders and automatic schedules calculated from the latest matching care, with calendar intervals and protected migrations.
+- Add persistent general reminder rules for all horses, with specific overrides that restore general schedules when deleted.
 - Add care text search across notes, products, and professionals, ignoring case and accents while preserving owner checks and combined filters.
 - Add owner-scoped account care listing with combined horse and type filters.
 - Link the implemented web care workflow from the backend overview.

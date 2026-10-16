@@ -7,6 +7,15 @@ Version de l'API : `0.3.0`, déclarée dans `pyproject.toml` et synchronisée av
 
 [Historique des changements](CHANGELOG.md) · [Instructions agent et validation](AGENTS.md)
 
+## Administration des comptes
+
+La première [administration des comptes](../crin-serein-doc/administration.md)
+est validée le 16 octobre 2026 avec les rôles `admin` et `user`, `user` par défaut, et la liste
+paginée `GET /admin/users` réservée aux administrateurs. `0011_user_roles` ajoute
+la colonne et sa contrainte ; `scripts/set_user_role.py` attribue explicitement
+un rôle à un compte existant, sans route publique d'élévation. La liste combine
+un filtre de rôle et une recherche par pseudo ou email avant la pagination.
+
 ## Responsabilités prévues
 
 - Inscription, connexion et gestion de la session utilisateur.

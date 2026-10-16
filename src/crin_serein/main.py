@@ -22,6 +22,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 
 from crin_serein import __version__
 from crin_serein.api.account_security import router as account_security_router
+from crin_serein.api.admin import router as admin_router
 from crin_serein.api.auth import router as auth_router
 from crin_serein.api.care import router as care_router
 from crin_serein.api.health import router as health_router
@@ -33,8 +34,10 @@ from crin_serein.db.session import create_database_engine
 
 
 def is_private_path(path: str) -> bool:
-    """Partager la protection des réponses de compte, chevaux, soins, rappels et catalogue."""
-    return path.startswith(("/auth/", "/horses", "/care-types", "/care-events", "/care-reminders"))
+    """Interdire le cache des réponses privées, y compris des listes administratives."""
+    return path.startswith(
+        ("/auth/", "/admin/", "/horses", "/care-types", "/care-events", "/care-reminders")
+    )
 
 
 def is_care_path(path: str) -> bool:
@@ -250,6 +253,7 @@ def create_app(
 
     application.include_router(auth_router)
     application.include_router(account_security_router)
+    application.include_router(admin_router)
     application.include_router(horses_router)
     application.include_router(care_router)
     application.include_router(reminders_router)

@@ -8,6 +8,7 @@ Le gestionnaire de validation dans main.py retire aussi les valeurs des réponse
 """
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import (
@@ -20,6 +21,9 @@ from pydantic import (
 )
 
 from crin_serein.auth.security import TOKEN_PATTERN, normalize_password, validate_new_password
+
+# Les clients reçoivent un rôle fermé ; aucune valeur issue d'un formulaire ne le fixe.
+UserRole = Literal["admin", "user"]
 
 
 class AuthInput(BaseModel):
@@ -145,6 +149,7 @@ class UserView(BaseModel):
     id: UUID
     email: str
     display_name: str | None
+    role: UserRole
     email_verified_at: datetime
     created_at: datetime
 

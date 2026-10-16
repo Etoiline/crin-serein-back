@@ -128,3 +128,17 @@ def get_current_user(request: Request, database: Database, settings: AuthSetting
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def require_admin(user: CurrentUser) -> User:
+    """Contrôler le rôle actuel en base après les contrôles de session habituels.
+
+    Le cookie identifie seulement le compte : une rétrogradation prend effet dès
+    la prochaine requête, sans attendre une nouvelle connexion ou un nouveau jeton.
+    """
+    if user.role != "admin":
+        raise auth_error(403, "admin_required", "Cet espace est réservé aux administrateurs.")
+    return user
+
+
+AdminUser = Annotated[User, Depends(require_admin)]

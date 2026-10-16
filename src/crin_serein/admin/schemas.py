@@ -1,0 +1,35 @@
+"""Sélectionner les informations de compte consultables par un administrateur.
+
+Les comptes non vérifiés et désactivés figurent aussi dans la liste. Les secrets,
+empreintes de mots de passe et sessions restent exclus de ces contrats de sortie.
+"""
+
+from datetime import datetime
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict
+
+from crin_serein.auth.schemas import UserRole
+
+
+class AdminUserView(BaseModel):
+    """Décrire l'identité, le rôle et l'état d'un compte, sans donnée d'authentification."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    email: str
+    display_name: str | None
+    role: UserRole
+    is_active: bool
+    email_verified_at: datetime | None
+    created_at: datetime
+
+
+class UserListView(BaseModel):
+    """Borner chaque réponse et compter les comptes filtrés avant la pagination."""
+
+    items: list[AdminUserView]
+    total: int
+    offset: int
+    limit: int

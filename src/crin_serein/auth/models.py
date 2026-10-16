@@ -28,6 +28,7 @@ class User(Base):
     __table_args__ = (
         CheckConstraint("email = lower(email)", name="ck_users_email_normalized"),
         CheckConstraint("length(email) <= 254", name="ck_users_email_length"),
+        CheckConstraint("role IN ('admin', 'user')", name="ck_users_role"),
         # L'inscription précède le choix du mot de passe. Un compte vérifié doit
         # cependant toujours avoir une empreinte, même après une écriture SQL directe.
         CheckConstraint(
@@ -39,6 +40,11 @@ class User(Base):
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     email: Mapped[str] = mapped_column(String(254), unique=True, nullable=False)
     display_name: Mapped[str | None] = mapped_column(String(80))
+    # Le rôle vient de la base, jamais d'un formulaire public. Le défaut SQL couvre
+    # aussi les insertions directes et les comptes créés avant cette fonctionnalité.
+    role: Mapped[str] = mapped_column(
+        String(5), nullable=False, default="user", server_default="user"
+    )
     # La chaîne Argon2 encode le sel et les paramètres nécessaires à la vérification.
     # Avant vérification, None indique qu'aucun mot de passe n'a encore été choisi ;
     # aucun secret provisoire n'est inventé. La confirmation renseigne l'empreinte

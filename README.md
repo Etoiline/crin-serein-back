@@ -16,6 +16,11 @@ la colonne et sa contrainte ; `scripts/set_user_role.py` attribue explicitement
 un rôle à un compte existant, sans route publique d'élévation. La liste combine
 un filtre de rôle et une recherche par pseudo ou email avant la pagination.
 
+L'extension suivante permet de modifier rôle et état par `PUT /admin/users/{id}`,
+avec CSRF, contrôle des droits sous verrou et protection du dernier admin actif
+et vérifié. Désactiver un compte révoque ses anciens accès dans la même transaction.
+Cette extension est validée par l'utilisateur le 16 octobre 2026.
+
 ## Responsabilités prévues
 
 - Inscription, connexion et gestion de la session utilisateur.

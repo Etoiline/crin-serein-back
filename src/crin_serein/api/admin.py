@@ -1,24 +1,26 @@
-"""Exposer la consultation des comptes uniquement aux administrateurs authentifiés.
+"""Exposer la consultation et les changements d'accès aux administrateurs authentifiés.
 
-La dépendance AdminUser contrôle chaque requête avant de lire la liste globale.
-Cette première étape ne permet aucune modification de compte ou de rôle par HTTP.
+AdminUser protège les lectures ; les modifications ajoutent CSRF et recontrôlent
+les droits sous verrou avant de confirmer une transaction.
 """
 
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Query
 from sqlalchemy import func, or_, select
 from sqlalchemy.sql.elements import ColumnElement
 
-from crin_serein.admin.schemas import AdminUserView, UserListView
-from crin_serein.auth.dependencies import AdminUser, Database
+from crin_serein.admin.schemas import AdminUserInput, AdminUserView, UserListView
+from crin_serein.admin.services import update_user_access
+from crin_serein.auth.dependencies import AdminUser, CsrfSession, Database
 from crin_serein.auth.models import User
 from crin_serein.auth.schemas import ErrorView, UserRole
 
 router = APIRouter(
     prefix="/admin",
     tags=["Administration"],
-    responses={status: {"model": ErrorView} for status in (401, 403, 422, 503)},
+    responses={status: {"model": ErrorView} for status in (401, 403, 404, 409, 415, 422, 503)},
 )
 
 
@@ -58,3 +60,15 @@ def list_users(
         offset=offset,
         limit=limit,
     )
+
+
+@router.put("/users/{user_id}", response_model=AdminUserView)
+def update_user(
+    user_id: UUID,
+    payload: AdminUserInput,
+    database: Database,
+    csrf: CsrfSession,
+    admin: AdminUser,
+) -> AdminUserView:
+    """Changer le rôle et l'état du compte, avec confirmation après le commit."""
+    return AdminUserView.model_validate(update_user_access(database, admin, csrf, user_id, payload))

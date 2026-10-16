@@ -7,9 +7,16 @@ empreintes de mots de passe et sessions restent exclus de ces contrats de sortie
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
-from crin_serein.auth.schemas import UserRole
+from crin_serein.auth.schemas import AuthInput, UserRole
+
+
+class AdminUserInput(AuthInput):
+    """Modifier uniquement le rôle et l'accès, sans accepter d'autres champs du compte."""
+
+    role: UserRole
+    is_active: bool = Field(strict=True)
 
 
 class AdminUserView(BaseModel):

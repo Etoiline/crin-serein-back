@@ -282,7 +282,8 @@ def consume_token(database: Session, raw: str, purpose: str, now: datetime) -> U
 def revoke_account_access(database: Session, user: User, now: datetime) -> None:
     """Invalider tous les accès du compte sans confirmer une transaction séparée.
 
-    La route change le mot de passe ou vérifie l'email dans cette même transaction.
+    La route change le mot de passe, vérifie l'email ou désactive le compte dans
+    cette même transaction.
     Son commit rend ces opérations visibles ensemble : aucune ancienne session
     ou ancien lien ne doit rester utilisable après une récupération réussie.
     Les lignes déjà révoquées ou consommées gardent leur date initiale.

@@ -1,5 +1,6 @@
 # Changelog
 
+- Reject duplicate general reminder creation and require an explicit update by ID to change an existing rule.
 - Add admin and user roles, trusted role assignment, and protected user listing with combined role and name or email filters.
 - Add owner-scoped manual reminders and automatic schedules calculated from the latest matching care, with calendar intervals and protected migrations.
 - Add persistent general reminder rules for all horses, with specific overrides that restore general schedules when deleted.

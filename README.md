@@ -117,6 +117,12 @@ accessible sous `/preview` ; `PUT` modifie et `DELETE` désactive un rappel.
 réglage spécifique du même type est présent. Supprimer ce dernier retrouve le
 réglage général actuel. `GET /care-reminders/general` présente ces règles communes
 et `DELETE /care-reminders/general/{id}` retire seulement le réglage général.
+À la demande suivante, `POST /care-reminders/automatic` refuse un réglage général
+déjà présent avec `409 general_reminder_already_configured`, sans changer sa durée
+ni ses échéances. `PUT /care-reminders/general/{id}` permet sa modification explicite
+avec les mêmes contrôles de responsable, de CSRF et de confirmation du commit.
+Le message d'un doublon individuel ou général indique où modifier le rappel.
+Ce correctif est validé par l'utilisateur le 16 octobre 2026.
 Une seule règle automatique existe par cheval et type. Les sessions, CSRF,
 contrôles SQL et refus publics sont réutilisés. La suppression du cheval retire ses
 rappels par cascade. Ces contrats et la présentation web sont validés le 14 octobre 2026 ;

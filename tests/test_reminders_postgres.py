@@ -200,6 +200,25 @@ def test_automatic_reminder_http_with_postgres(reminder_pg_engine: Engine) -> No
                 ]
                 == "2024-08-29"
             )
+            duplicate = post(
+                client, "/care-reminders/automatic", {**settings_all, "frequency_interval": 2}
+            )
+            assert duplicate.status_code == 409
+            assert duplicate.json()["error"]["code"] == "general_reminder_already_configured"
+            assert client.get("/care-reminders/general").json() == [bulk.json()["rule"]]
+            changed = client.put(
+                f"/care-reminders/general/{bulk.json()['rule']['id']}",
+                json={**settings_all, "frequency_interval": 2},
+                headers=csrf_headers(client),
+            )
+            assert changed.status_code == 200
+            assert changed.json()["rule"]["frequency_interval"] == 2
+            assert (
+                next(item for item in changed.json()["reminders"] if item["horse_id"] == horse_id)[
+                    "frequency_interval"
+                ]
+                == 6
+            )
             second_reminder = next(
                 item for item in bulk.json()["reminders"] if item["horse_id"] == second_horse
             )

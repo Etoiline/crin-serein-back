@@ -217,5 +217,6 @@ def check_automatic_conflict(database: Session, reminder: CareReminder) -> None:
         raise auth_error(
             409,
             "reminder_already_configured",
-            "Un rappel automatique existe déjà pour ce cheval et ce type de soin.",
+            "Un rappel automatique existe déjà pour ce cheval et ce type de soin. "
+            "Ouvrez-le dans la liste des rappels pour le modifier.",
         )

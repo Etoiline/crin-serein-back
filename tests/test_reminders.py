@@ -1,7 +1,7 @@
 """Vérifier les rappels avec de vrais comptes HTTP et une base SQLite éphémère.
 
-Les tests contrôlent la persistance, les filtres, les références, les protections
-et la distinction entre une échéance prévue et un soin réalisé.
+Les tests contrôlent la persistance, le refus des doublons, les modifications
+explicites et la distinction entre une échéance prévue et un soin réalisé.
 """
 
 from datetime import date
@@ -412,7 +412,10 @@ def test_preview_configure_and_disable_rule(
     )
     auto = post(client, path, automatic_input(reminder_types))
     detail = auto.headers["Location"]
-    assert post(client, path, automatic_input(reminder_types)).status_code == 409
+    duplicate = post(client, path, automatic_input(reminder_types, frequency_interval=2))
+    assert duplicate.status_code == 409
+    assert duplicate.json()["error"]["code"] == "reminder_already_configured"
+    assert client.get(detail).json() == auto.json()
     updated = client.put(
         detail,
         json=automatic_input(reminder_types, frequency_interval=6, frequency_unit="months"),
@@ -549,7 +552,7 @@ def all_reminders_input(types: dict[str, str], **changes: Any) -> dict[str, Any]
     }
 
 
-def test_all_horses_preview_and_upsert_are_owner_scoped(
+def test_all_horses_preview_creation_and_explicit_update_are_owner_scoped(
     reminder_client: TestClient,
     reminder_horse: str,
     reminder_types: dict[str, str],
@@ -604,13 +607,25 @@ def test_all_horses_preview_and_upsert_are_owner_scoped(
     assert records[second]["source"] == "general" and records[second]["frequency_interval"] == 6
     assert all(item["general_reminder_id"] == general["id"] for item in records.values())
     assert client.get(f"/horses/{reminder_horse}/care-reminders/{manual['id']}").json() == manual
-    again = post(client, "/care-reminders/automatic", payload)
-    assert again.status_code == 200
-    assert {item["id"] for item in again.json()["reminders"]} == {
-        item["id"] for item in records.values()
-    }
-    assert again.json()["rule"]["id"] == general["id"]
-    assert again.json()["rule"]["created_at"] == general["created_at"]
+    snapshot = client.get("/care-reminders").json()
+    for duplicate_payload in (payload, {**payload, "frequency_interval": 2}):
+        rejected = post(client, "/care-reminders/automatic", duplicate_payload)
+        assert rejected.status_code == 409
+        assert rejected.json()["error"]["code"] == "general_reminder_already_configured"
+        assert client.get("/care-reminders/general").json() == [general]
+        assert client.get("/care-reminders").json() == snapshot
+    updated = client.put(
+        f"/care-reminders/general/{general['id']}",
+        json={**payload, "frequency_interval": 2},
+        headers=csrf_headers(client),
+    )
+    assert updated.status_code == 200 and updated.headers["Cache-Control"] == "no-store"
+    assert updated.json()["rule"]["id"] == general["id"]
+    assert updated.json()["rule"]["created_at"] == general["created_at"]
+    assert updated.json()["rule"]["frequency_interval"] == 2
+    changed = {item["horse_id"]: item for item in updated.json()["reminders"]}
+    assert changed[reminder_horse] == records[reminder_horse]
+    assert changed[second]["frequency_interval"] == 2
     post(client, "/auth/logout", {})
     login(client, "other-all@example.com")
     assert client.get("/care-reminders").json() == [foreign_rule]
@@ -680,14 +695,16 @@ def test_specific_overrides_general_and_deletion_restores_current_rule(
     assert specific.json()["general_reminder_id"] == first["rule"]["id"]
     assert specific.json()["due_date"] == "2024-08-29"
     assert client.get("/care-reminders").json() == [specific.json()]
-    changed = post(
-        client,
-        "/care-reminders/automatic",
-        all_reminders_input(
+    changed_response = client.put(
+        f"/care-reminders/general/{first['rule']['id']}",
+        json=all_reminders_input(
             reminder_types,
             frequency_interval=2,
         ),
-    ).json()
+        headers=csrf_headers(client),
+    )
+    assert changed_response.status_code == 200
+    changed = changed_response.json()
     assert changed["rule"]["id"] == first["rule"]["id"]
     assert changed["reminders"] == [specific.json()]
     future = post(client, "/horses", {"name": "Cheval ajouté ensuite"}).json()["id"]
@@ -725,10 +742,19 @@ def test_general_deletion_and_foreign_access_leave_exceptions_and_manual_dates(
     ).json()
     path = f"/care-reminders/general/{general['id']}"
     assert client.delete(path, headers={"Content-Type": "application/json"}).status_code == 403
+    payload = all_reminders_input(reminder_types, frequency_interval=2)
+    assert client.put(path, json=payload).status_code == 403
     post(client, "/auth/logout", {})
     register_verified(client, mailbox, "general-other@example.com")
     login(client, "general-other@example.com")
     assert client.get("/care-reminders/general").json() == []
+    assert client.put(path, json=payload, headers=csrf_headers(client)).status_code == 404
+    assert (
+        client.put(
+            f"/care-reminders/general/{uuid4()}", json=payload, headers=csrf_headers(client)
+        ).status_code
+        == 404
+    )
     assert (
         client.delete(
             path, headers={**csrf_headers(client), "Content-Type": "application/json"}
@@ -755,6 +781,46 @@ def test_general_deletion_and_foreign_access_leave_exceptions_and_manual_dates(
     specific["general_reminder_id"] = None
     assert specific in records and manual in records
     assert client.get("/care-reminders/general").json() == []
+
+
+def test_general_update_validation_and_commit_failure_preserve_the_rule(
+    reminder_client: TestClient,
+    reminder_horse: str,
+    reminder_types: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Une correction invalide ou non confirmée ne doit changer ni la règle ni les échéances."""
+    client = reminder_client
+    payload = all_reminders_input(reminder_types)
+    original = post(client, "/care-reminders/automatic", payload).json()
+    path = f"/care-reminders/general/{original['rule']['id']}"
+    rejected = client.put(
+        path,
+        json={**payload, "care_type_id": reminder_types["marechal"]},
+        headers=csrf_headers(client),
+    )
+    assert rejected.status_code == 422
+    assert rejected.json()["error"]["fields"] == ["care_type_id"]
+    invalid = client.put(
+        path, json={**payload, "frequency_interval": 0}, headers=csrf_headers(client)
+    )
+    assert invalid.status_code == 422
+    original_commit = Session.commit
+
+    def fail_update(database: Session) -> None:
+        if any(isinstance(item, GeneralCareReminder) for item in database.dirty):
+            raise SQLAlchemyError("PRIVATE_UPDATE_FAILURE")
+        original_commit(database)
+
+    monkeypatch.setattr(Session, "commit", fail_update)
+    failed = client.put(
+        path, json={**payload, "frequency_interval": 2}, headers=csrf_headers(client)
+    )
+    assert failed.status_code == 503 and "PRIVATE_UPDATE_FAILURE" not in failed.text
+    assert client.get("/care-reminders/general").json() == [original["rule"]]
+    assert client.get("/care-reminders").json() == original["reminders"]
+    post(client, "/auth/logout", {})
+    assert client.put(path, json=payload, headers=csrf_headers(client)).status_code == 401
 
 
 @pytest.mark.parametrize(

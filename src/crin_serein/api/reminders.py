@@ -1,7 +1,7 @@
 """Configurer et consulter les rappels du seul compte connecté avec protections privées.
 
-Les écritures attendent le commit et exigent le CSRF. Les filtres sont appliqués
-en SQL ; les dates automatiques suivent les derniers soins correspondants.
+Les écritures attendent le commit et exigent le CSRF. Un ajout ne remplace jamais
+un réglage existant ; les dates automatiques suivent les derniers soins correspondants.
 """
 
 from typing import Annotated
@@ -54,14 +54,20 @@ def commit_reminder(database: Session) -> None:
         database.commit()
     except IntegrityError as error:
         database.rollback()
-        if (
-            getattr(getattr(error.orig, "diag", None), "constraint_name", None)
-            == "uq_care_reminders_automatic"
-        ):
+        constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", None)
+        if constraint == "uq_general_care_reminders_owner_type":
+            raise auth_error(
+                409,
+                "general_reminder_already_configured",
+                "Un rappel automatique général existe déjà pour ce type de soin. "
+                "Ouvrez les réglages généraux des rappels pour le modifier.",
+            ) from None
+        if constraint == "uq_care_reminders_automatic":
             raise auth_error(
                 409,
                 "reminder_already_configured",
-                "Un rappel automatique existe déjà pour ce cheval et ce type de soin.",
+                "Un rappel automatique existe déjà pour ce cheval et ce type de soin. "
+                "Ouvrez-le dans la liste des rappels pour le modifier.",
             ) from None
         raise
 
@@ -183,7 +189,7 @@ def configure_all_reminders(
     csrf: CsrfSession,
     user: CurrentUser,
 ) -> GeneralReminderResult:
-    """Enregistrer le réglage commun sans écraser les exceptions des chevaux."""
+    """Créer le réglage commun et refuser un doublon sans modifier la règle présente."""
     validate_care_type(database, payload.care_type_id)
     # Le verrou du responsable sérialise les réglages communs concurrents.
     database.scalar(select(User.id).where(User.id == user.id).with_for_update())
@@ -204,23 +210,59 @@ def configure_all_reminders(
         )
         .with_for_update()
     )
-    now = now_utc()
-    if rule is None:
-        rule = GeneralCareReminder(
-            owner_id=user.id, created_at=now, updated_at=now, **payload.model_dump()
+    if rule is not None:
+        raise auth_error(
+            409,
+            "general_reminder_already_configured",
+            "Un rappel automatique général existe déjà pour ce type de soin. "
+            "Ouvrez les réglages généraux des rappels pour le modifier.",
         )
-        database.add(rule)
-    else:
-        rule.frequency_interval = payload.frequency_interval
-        rule.frequency_unit = payload.frequency_unit
-        rule.updated_at = now
+    now = now_utc()
+    rule = GeneralCareReminder(
+        owner_id=user.id, created_at=now, updated_at=now, **payload.model_dump()
+    )
+    database.add(rule)
     commit_reminder(database)
+    return general_result(database, rule, user.id)
+
+
+@router.put("/care-reminders/general/{reminder_id}", response_model=GeneralReminderResult)
+def update_general_reminder(
+    reminder_id: UUID,
+    payload: AutomaticReminderInput,
+    database: Database,
+    csrf: CsrfSession,
+    user: CurrentUser,
+) -> GeneralReminderResult:
+    """Modifier explicitement la durée d'une règle autorisée sans en créer une autre."""
+    database.scalar(select(User.id).where(User.id == user.id).with_for_update())
+    rule = owned_general_reminder(database, reminder_id, user.id)
+    if payload.care_type_id != rule.care_type_id:
+        raise HTTPException(
+            422,
+            detail={
+                "code": "validation_error",
+                "message": "Le type de soin de ce rappel général ne peut pas être modifié.",
+                "fields": ["care_type_id"],
+            },
+        )
+    rule.frequency_interval = payload.frequency_interval
+    rule.frequency_unit = payload.frequency_unit
+    rule.updated_at = now_utc()
+    commit_reminder(database)
+    return general_result(database, rule, user.id)
+
+
+def general_result(
+    database: Session, rule: GeneralCareReminder, owner_id: UUID
+) -> GeneralReminderResult:
+    """Restituer le réglage confirmé et les échéances effectives sans toucher aux exceptions."""
     database.refresh(rule)
     return GeneralReminderResult(
         rule=GeneralReminderView.model_validate(rule),
         reminders=[
             item
-            for item in effective_reminders(database, user.id, care_type_id=payload.care_type_id)
+            for item in effective_reminders(database, owner_id, care_type_id=rule.care_type_id)
             if item.automatic
         ],
     )

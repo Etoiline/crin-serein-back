@@ -1,5 +1,7 @@
 # Changelog
 
+- Add versioned terms drafts, immutable publications, atomic registration agreements, and private acceptance history.
+- Require renewed acceptance after material changes across business APIs, with PostgreSQL concurrency coverage.
 - Add protected admin role and account status updates with access revocation and concurrent last-admin safeguards.
 - Reject duplicate general reminder creation and require an explicit update by ID to change an existing rule.
 - Add admin and user roles, trusted role assignment, and protected user listing with combined role and name or email filters.

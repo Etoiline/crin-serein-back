@@ -21,6 +21,18 @@ avec CSRF, contrôle des droits sous verrou et protection du dernier admin actif
 et vérifié. Désactiver un compte révoque ses anciens accès dans la même transaction.
 Cette extension est validée par l'utilisateur le 16 octobre 2026.
 
+## CGU versionnées
+
+La [gestion des CGU](../crin-serein-doc/cgu.md) ajoute les versions et brouillons
+administratifs, l'accord atomique à la confirmation du compte et les nouvelles
+acceptations après un changement important. Appliquer `0012_terms_versions`
+avant le démarrage du nouveau backend, puis publier le texte initial depuis
+l'admin existant. Aucun texte légal ni accord des anciens comptes n'est inventé.
+
+La mise en œuvre est validée le 17 octobre 2026. Les documents juridiques restent
+des brouillons ; les contrôles d'ouverture des inscriptions et la suite sont
+suivis dans les [travaux à terminer](../crin-serein-doc/a-faire.md).
+
 ## Responsabilités prévues
 
 - Inscription, connexion et gestion de la session utilisateur.

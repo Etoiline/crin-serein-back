@@ -130,6 +130,19 @@ def get_current_user(request: Request, database: Database, settings: AuthSetting
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
+def require_terms_acceptance(database: Database, user: CurrentUser) -> User:
+    """Contrôler les CGU à chaque accès métier, même sur une session déjà ouverte."""
+    # L'import local évite un cycle entre les services de compte et de CGU.
+    from crin_serein.terms.services import acceptance_required
+
+    if acceptance_required(database, user.id):
+        raise auth_error(403, "terms_acceptance_required", "Acceptez les CGU pour continuer.")
+    return user
+
+
+AcceptedUser = Annotated[User, Depends(require_terms_acceptance)]
+
+
 def require_admin(user: CurrentUser) -> User:
     """Contrôler le rôle actuel en base après les contrôles de session habituels.
 
@@ -141,4 +154,14 @@ def require_admin(user: CurrentUser) -> User:
     return user
 
 
-AdminUser = Annotated[User, Depends(require_admin)]
+# La gestion des textes doit rester accessible avant la première publication et
+# pendant une demande d'accord ; elle conserve le contrôle du rôle administrateur.
+TermsAdminUser = Annotated[User, Depends(require_admin)]
+
+
+def require_accepted_admin(database: Database, user: TermsAdminUser) -> User:
+    """Protéger l'administration des comptes avec la même obligation que les carnets."""
+    return require_terms_acceptance(database, user)
+
+
+AdminUser = Annotated[User, Depends(require_accepted_admin)]

@@ -10,7 +10,7 @@ from uuid import UUID
 from fastapi import APIRouter, Response
 from sqlalchemy import func, select
 
-from crin_serein.auth.dependencies import CsrfSession, CurrentUser, Database
+from crin_serein.auth.dependencies import AcceptedUser, CsrfSession, Database
 from crin_serein.auth.schemas import ErrorView
 from crin_serein.auth.security import now_utc
 from crin_serein.horses.models import Horse
@@ -25,7 +25,7 @@ router = APIRouter(
 
 
 @router.get("", response_model=list[HorseView])
-def list_horses(database: Database, user: CurrentUser) -> list[HorseView]:
+def list_horses(database: Database, user: AcceptedUser) -> list[HorseView]:
     """Lister le carnet du responsable par nom puis UUID pour départager les homonymes."""
     horses = database.scalars(
         select(Horse).where(Horse.owner_id == user.id).order_by(func.lower(Horse.name), Horse.id)
@@ -39,7 +39,7 @@ def create_horse(
     response: Response,
     database: Database,
     csrf: CsrfSession,
-    user: CurrentUser,
+    user: AcceptedUser,
 ) -> HorseView:
     """Déduire le responsable de la session et confirmer la transaction avant le 201."""
     now = now_utc()
@@ -52,7 +52,7 @@ def create_horse(
 
 
 @router.get("/{horse_id}", response_model=HorseView)
-def read_horse(horse_id: UUID, database: Database, user: CurrentUser) -> HorseView:
+def read_horse(horse_id: UUID, database: Database, user: AcceptedUser) -> HorseView:
     """Lire uniquement la fiche identifiée et appartenant au compte connecté."""
     return HorseView.model_validate(owned_horse(database, horse_id, user.id))
 
@@ -63,7 +63,7 @@ def update_horse(
     payload: HorseInput,
     database: Database,
     csrf: CsrfSession,
-    user: CurrentUser,
+    user: AcceptedUser,
 ) -> HorseView:
     """Remplacer les champs de la fiche sans modifier son identifiant ni son responsable.
 
@@ -81,7 +81,7 @@ def update_horse(
 
 
 @router.delete("/{horse_id}", status_code=204)
-def delete_horse(horse_id: UUID, database: Database, csrf: CsrfSession, user: CurrentUser) -> None:
+def delete_horse(horse_id: UUID, database: Database, csrf: CsrfSession, user: AcceptedUser) -> None:
     """Supprimer la fiche du responsable et ses soins, puis confirmer après le commit.
 
     La référence SQL CASCADE retire l'historique de cette fiche dans la même

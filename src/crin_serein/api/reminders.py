@@ -12,7 +12,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from crin_serein.auth.dependencies import CsrfSession, CurrentUser, Database
+from crin_serein.auth.dependencies import AcceptedUser, CsrfSession, Database
 from crin_serein.auth.models import User
 from crin_serein.auth.schemas import ErrorView
 from crin_serein.auth.security import now_utc
@@ -75,7 +75,7 @@ def commit_reminder(database: Session) -> None:
 @router.get("/care-reminders", response_model=list[ReminderView])
 def list_reminders(
     database: Database,
-    user: CurrentUser,
+    user: AcceptedUser,
     horse_id: UUID | None = None,
     care_type_id: UUID | None = None,
 ) -> list[ReminderView]:
@@ -88,7 +88,7 @@ def list_reminders(
 
 
 @router.get("/care-reminders/general", response_model=list[GeneralReminderView])
-def list_general_reminders(database: Database, user: CurrentUser) -> list[GeneralReminderView]:
+def list_general_reminders(database: Database, user: AcceptedUser) -> list[GeneralReminderView]:
     """Présenter aussi une règle commune lorsque tous les chevaux ont une exception."""
     return [
         GeneralReminderView.model_validate(rule)
@@ -105,7 +105,7 @@ def delete_general_reminder(
     reminder_id: UUID,
     database: Database,
     csrf: CsrfSession,
-    user: CurrentUser,
+    user: AcceptedUser,
 ) -> Response:
     """Retirer seulement la règle commune : les exceptions et les dates ponctuelles restent."""
     database.delete(owned_general_reminder(database, reminder_id, user.id))
@@ -120,7 +120,7 @@ def preview_reminder(
     frequency_interval: Annotated[int, Query(ge=1, le=999)],
     frequency_unit: FrequencyUnit,
     database: Database,
-    user: CurrentUser,
+    user: AcceptedUser,
 ) -> ReminderSchedule:
     """Montrer le calcul avant l'enregistrement, après vérification des références privées."""
     owned_horse(database, horse_id, user.id)
@@ -136,7 +136,7 @@ def preview_all_reminders(
     frequency_interval: Annotated[int, Query(ge=1, le=999)],
     frequency_unit: FrequencyUnit,
     database: Database,
-    user: CurrentUser,
+    user: AcceptedUser,
 ) -> list[HorseReminderSchedule]:
     """Calculer une date indépendante pour chaque cheval actuel du seul responsable."""
     validate_care_type(database, care_type_id)
@@ -187,7 +187,7 @@ def configure_all_reminders(
     payload: AutomaticReminderInput,
     database: Database,
     csrf: CsrfSession,
-    user: CurrentUser,
+    user: AcceptedUser,
 ) -> GeneralReminderResult:
     """Créer le réglage commun et refuser un doublon sans modifier la règle présente."""
     validate_care_type(database, payload.care_type_id)
@@ -232,7 +232,7 @@ def update_general_reminder(
     payload: AutomaticReminderInput,
     database: Database,
     csrf: CsrfSession,
-    user: CurrentUser,
+    user: AcceptedUser,
 ) -> GeneralReminderResult:
     """Modifier explicitement la durée d'une règle autorisée sans en créer une autre."""
     database.scalar(select(User.id).where(User.id == user.id).with_for_update())
@@ -292,7 +292,7 @@ def create_reminder(
     response: Response,
     database: Database,
     csrf: CsrfSession,
-    user: CurrentUser,
+    user: AcceptedUser,
 ) -> ReminderView:
     """Enregistrer les paramètres, même sans premier soin, sans intervention fictive."""
     owned_horse(database, horse_id, user.id)
@@ -321,7 +321,7 @@ def create_reminder(
 
 @router.get("/horses/{horse_id}/care-reminders/{reminder_id}", response_model=ReminderView)
 def read_reminder(
-    horse_id: UUID, reminder_id: UUID, database: Database, user: CurrentUser
+    horse_id: UUID, reminder_id: UUID, database: Database, user: AcceptedUser
 ) -> ReminderView:
     """Vérifier ensemble les deux identifiants et le responsable, avant toute restitution."""
     reminder = owned_reminder(database, horse_id, reminder_id, user.id)
@@ -335,7 +335,7 @@ def update_reminder(
     payload: ReminderInput,
     database: Database,
     csrf: CsrfSession,
-    user: CurrentUser,
+    user: AcceptedUser,
 ) -> ReminderView:
     """Modifier le mode, le type et la fréquence en gardant l'identité et le cheval du rappel."""
     reminder = owned_reminder(database, horse_id, reminder_id, user.id)
@@ -355,7 +355,7 @@ def delete_reminder(
     reminder_id: UUID,
     database: Database,
     csrf: CsrfSession,
-    user: CurrentUser,
+    user: AcceptedUser,
 ) -> Response:
     """Désactiver un rappel sans toucher aux soins réalisés ni au cheval."""
     database.delete(owned_reminder(database, horse_id, reminder_id, user.id))

@@ -190,7 +190,7 @@ def create_session(
     return current
 
 
-def auth_view(user: User, current: AuthSession) -> AuthView:
+def auth_view(user: User, current: AuthSession, database: Session) -> AuthView:
     """Construire la vue publique d'un compte déjà autorisé et de sa session.
 
     UserView sélectionne explicitement les champs communicables. Le frontend
@@ -198,6 +198,8 @@ def auth_view(user: User, current: AuthSession) -> AuthView:
     d'inactivité affichée est plafonnée à la borne absolue ; ces dates informent
     l'interface, tandis que chaque contrôle d'accès reste effectué par le serveur.
     """
+    from crin_serein.terms.services import acceptance_required
+
     return AuthView(
         user=UserView.model_validate(user),
         csrf_token=current.csrf_token,
@@ -206,6 +208,7 @@ def auth_view(user: User, current: AuthSession) -> AuthView:
             as_utc(current.expires_at),
             as_utc(current.last_seen_at) + timedelta(seconds=current.idle_seconds),
         ),
+        terms_acceptance_required=acceptance_required(database, user.id),
     )
 
 

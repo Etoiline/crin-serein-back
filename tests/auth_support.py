@@ -9,9 +9,13 @@ sans connexion réseau et sans journaliser les liens personnels des scénarios.
 import re
 from typing import Any
 
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from crin_serein.auth.email_templates import EmailContent, render_email
+from crin_serein.auth.security import now_utc
+from crin_serein.terms.models import TermsRegistry, TermsVersion
 
 # Valeurs publiques exclusivement destinées aux comptes fictifs des tests.
 # Deux valeurs permettent de distinguer l'ancien et le nouveau mot de passe.
@@ -68,7 +72,44 @@ def post(client: TestClient, path: str, payload: dict[str, Any]) -> Any:
     Les tests visant une protection refusée appellent directement client.post
     lorsqu'ils doivent volontairement supprimer ou falsifier cet échange.
     """
+    # Les anciens scénarios de compte représentent désormais une case CGU cochée.
+    # Les tests d'absence/refus utilisent client.post pour ne pas ajouter cet accord.
+    if path == "/auth/email-verification/confirm" and "terms_version_id" not in payload:
+        payload = {**payload, **verification_agreement(client)}
     return client.post(path, json=payload, headers=csrf_headers(client))
+
+
+def verification_agreement(client: TestClient) -> dict[str, Any]:
+    """Lire les CGU du scénario ; fournir un texte fictif uniquement dans sa base de test.
+
+    Les scénarios PostgreSQL s'exécutent dans la pile jetable verify_ci.py. Aucun
+    contenu légal n'est ajouté par les migrations ni par les parcours de production.
+    """
+    current = client.get("/terms/current").json()
+    if current is None:
+        assert isinstance(client.app, FastAPI)
+        now = now_utc()
+        with Session(client.app.state.database_engine) as database:
+            registry = database.get(TermsRegistry, 1)
+            if registry is None:
+                registry = TermsRegistry(id=1, publication_count=0)
+                database.add(registry)
+            registry.publication_count += 1
+            database.add(
+                TermsVersion(
+                    version="tests-1.0",
+                    content="CGU fictives réservées aux tests.",
+                    change_summary="Première version fictive.",
+                    requires_acceptance=True,
+                    created_at=now,
+                    updated_at=now,
+                    published_at=now,
+                    publication_number=registry.publication_count,
+                )
+            )
+            database.commit()
+        current = client.get("/terms/current").json()
+    return {"terms_version_id": current["id"], "accepted": True}
 
 
 def register_verified(

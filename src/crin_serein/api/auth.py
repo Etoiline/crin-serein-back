@@ -47,6 +47,8 @@ from crin_serein.auth.services import (
     rate_allowed,
     revoke_account_access,
 )
+from crin_serein.terms.schemas import RegistrationConfirmationInput
+from crin_serein.terms.services import record_acceptance
 
 router = APIRouter(
     prefix="/auth",
@@ -275,7 +277,7 @@ def request_verification(
 
 @router.post("/email-verification/confirm", response_model=MessageView)
 def confirm_email(
-    payload: SetPasswordInput,
+    payload: RegistrationConfirmationInput,
     request: Request,
     database: Database,
     settings: AuthSettings,
@@ -308,6 +310,9 @@ def confirm_email(
             "weak_password",
             "Choisissez un mot de passe moins courant, sans votre adresse email.",
         ) from None
+    # L'accord, le lien et la vérification partagent le même commit. Un texte
+    # remplacé depuis l'affichage du formulaire laisse le lien encore utilisable.
+    record_acceptance(database, user, payload.terms_version_id, now, "registration")
     user.password_hash = password_hasher.hash(password)
     user.email_verified_at = now
     revoke_account_access(database, user, now)
@@ -370,18 +375,18 @@ def login(
         database, settings, response, now, user, payload.remember_me, csrf_session
     )
     database.commit()
-    return auth_view(user, current)
+    return auth_view(user, current, database)
 
 
 @router.get("/me", response_model=AuthView)
-def me(request: Request, user: CurrentUser) -> AuthView:
+def me(request: Request, database: Database, user: CurrentUser) -> AuthView:
     """Restaurer l'identité à partir du cookie envoyé automatiquement par le navigateur.
 
     CurrentUser a déjà contrôlé le compte et confirmé sa dernière activité.
     L'objet de session attaché à request.state permet de retourner ses échéances
     actualisées sans exposer son empreinte ou le secret HttpOnly.
     """
-    return auth_view(user, request.state.auth_session)
+    return auth_view(user, request.state.auth_session, database)
 
 
 @router.post("/logout", status_code=204)

@@ -28,6 +28,7 @@ from crin_serein.api.care import router as care_router
 from crin_serein.api.health import router as health_router
 from crin_serein.api.horses import router as horses_router
 from crin_serein.api.reminders import router as reminders_router
+from crin_serein.api.terms import router as terms_router
 from crin_serein.auth.emails import EmailSender, SmtpEmailSender
 from crin_serein.core.config import Settings, get_settings
 from crin_serein.db.session import create_database_engine
@@ -36,7 +37,15 @@ from crin_serein.db.session import create_database_engine
 def is_private_path(path: str) -> bool:
     """Interdire le cache des réponses privées, y compris des listes administratives."""
     return path.startswith(
-        ("/auth/", "/admin/", "/horses", "/care-types", "/care-events", "/care-reminders")
+        (
+            "/auth/",
+            "/admin/",
+            "/terms/",
+            "/horses",
+            "/care-types",
+            "/care-events",
+            "/care-reminders",
+        )
     )
 
 
@@ -173,12 +182,25 @@ def create_app(
                 "display_name",
                 "remember_me",
                 "token",
+                "terms_version_id",
+                "accepted",
             }
             # Les erreurs métier ne recopient ni la saisie ni une propriété
             # inconnue. Un conflit de précision naît au niveau du modèle entier.
             care_request = is_care_path(request.url.path)
             reminder_request = is_reminder_path(request.url.path)
-            if reminder_request:
+            if request.url.path.startswith("/admin/terms"):
+                allowed = {
+                    "version",
+                    "content",
+                    "change_summary",
+                    "requires_acceptance",
+                    "revision",
+                    "terms_id",
+                    "limit",
+                    "offset",
+                }
+            elif reminder_request:
                 allowed = {
                     "horse_id",
                     "reminder_id",
@@ -254,6 +276,7 @@ def create_app(
     application.include_router(auth_router)
     application.include_router(account_security_router)
     application.include_router(admin_router)
+    application.include_router(terms_router)
     application.include_router(horses_router)
     application.include_router(care_router)
     application.include_router(reminders_router)

@@ -11,7 +11,7 @@ from uuid import UUID
 from fastapi import APIRouter, Query, Response
 from sqlalchemy import func, select
 
-from crin_serein.auth.dependencies import CsrfSession, CurrentUser, Database
+from crin_serein.auth.dependencies import AcceptedUser, CsrfSession, Database
 from crin_serein.auth.schemas import ErrorView
 from crin_serein.auth.security import now_utc
 from crin_serein.care.models import CareEvent, CareType
@@ -28,7 +28,7 @@ router = APIRouter(
 
 
 @router.get("/care-types", response_model=list[CareTypeView])
-def list_care_types(database: Database, user: CurrentUser) -> list[CareTypeView]:
+def list_care_types(database: Database, user: AcceptedUser) -> list[CareTypeView]:
     """Présenter le catalogue commun par libellé, uniquement après authentification."""
     types = database.scalars(select(CareType).order_by(func.lower(CareType.label), CareType.id))
     return [CareTypeView.model_validate(care_type) for care_type in types]
@@ -37,7 +37,7 @@ def list_care_types(database: Database, user: CurrentUser) -> list[CareTypeView]
 @router.get("/care-events", response_model=list[CareView])
 def list_account_care_events(
     database: Database,
-    user: CurrentUser,
+    user: AcceptedUser,
     horse_id: UUID | None = None,
     care_type_id: UUID | None = None,
     q: Annotated[str, Query(max_length=200, pattern=r"^[^\x00]*$")] = "",
@@ -69,7 +69,7 @@ def list_account_care_events(
 def list_care_events(
     horse_id: UUID,
     database: Database,
-    user: CurrentUser,
+    user: AcceptedUser,
     care_type_id: UUID | None = None,
     q: Annotated[str, Query(max_length=200, pattern=r"^[^\x00]*$")] = "",
 ) -> list[CareView]:
@@ -93,7 +93,7 @@ def create_care_event(
     response: Response,
     database: Database,
     csrf: CsrfSession,
-    user: CurrentUser,
+    user: AcceptedUser,
 ) -> CareView:
     """Rattacher le soin au cheval de l'URL et confirmer sa création après le commit."""
     owned_horse(database, horse_id, user.id)
@@ -109,7 +109,7 @@ def create_care_event(
 
 @router.get("/horses/{horse_id}/care-events/{care_id}", response_model=CareView)
 def read_care_event(
-    horse_id: UUID, care_id: UUID, database: Database, user: CurrentUser
+    horse_id: UUID, care_id: UUID, database: Database, user: AcceptedUser
 ) -> CareView:
     """Retourner seulement le soin lié au cheval demandé et au compte connecté."""
     return CareView.model_validate(owned_care(database, horse_id, care_id, user.id))
@@ -122,7 +122,7 @@ def update_care_event(
     payload: CareInput,
     database: Database,
     csrf: CsrfSession,
-    user: CurrentUser,
+    user: AcceptedUser,
 ) -> CareView:
     """Remplacer les sept champs sans transférer le soin ni modifier sa date de création."""
     care = owned_care(database, horse_id, care_id, user.id)
@@ -137,7 +137,7 @@ def update_care_event(
 
 @router.delete("/horses/{horse_id}/care-events/{care_id}", status_code=204)
 def delete_care_event(
-    horse_id: UUID, care_id: UUID, database: Database, csrf: CsrfSession, user: CurrentUser
+    horse_id: UUID, care_id: UUID, database: Database, csrf: CsrfSession, user: AcceptedUser
 ) -> None:
     """Retirer uniquement le soin autorisé et attendre le commit avant le 204 sans corps."""
     care = owned_care(database, horse_id, care_id, user.id)

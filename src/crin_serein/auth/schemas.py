@@ -213,6 +213,7 @@ class AuthView(BaseModel):
     csrf_token: str
     expires_at: datetime
     idle_expires_at: datetime
+    terms_acceptance_required: bool
 
 
 class EmailChangeConfirmView(BaseModel):

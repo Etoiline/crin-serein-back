@@ -119,7 +119,7 @@ def change_password(
             "demandez une récupération depuis Crin Serein.",
         ),
     )
-    return auth_view(user, replacement)
+    return auth_view(user, replacement, database)
 
 
 @router.get("/email-change", response_model=EmailChangeStatusView)
@@ -369,5 +369,5 @@ def confirm_email_change(
             ),
         )
     return EmailChangeConfirmView(
-        completed=True, pending=None, session=auth_view(user, replacement)
+        completed=True, pending=None, session=auth_view(user, replacement, database)
     )

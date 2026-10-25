@@ -181,6 +181,19 @@ docker compose -f compose.yaml -f compose.mail-local.yaml run --rm --no-deps mig
 Le [guide des soins](../crin-serein-doc/guides/tester-soins.md#soins-indisponibles-en-local)
 décrit le diagnostic si les chevaux fonctionnent mais que les soins sont indisponibles.
 
+## Entretien des dépendances
+
+Les dépendances sont mises à jour le 25 octobre 2026 : FastAPI `0.162.0`,
+Pydantic `2.14.1`, Pydantic Settings `2.16.1`, SQLAlchemy `2.1.6`, Alembic `1.20.1`,
+HTTPX2 `2.16.0` et Ruff `0.17.2`. Poetry renouvelle aussi les dépendances transitives,
+notamment Starlette et pydantic-core. Python reste en `3.13` et les versions directes
+restent exactes dans `pyproject.toml` ; `poetry.lock` reproduit la résolution complète.
+
+Les [notes de migration FastAPI](https://fastapi.tiangolo.com/release-notes/)
+signalent des changements de validation des paramètres et des corps JSON. Les tests
+HTTP, les contrôles de typage et la pile PostgreSQL isolée servent à vérifier la
+compatibilité de ces mises à jour avec les contrats de l'application.
+
 ## Vérifications
 
 ```powershell

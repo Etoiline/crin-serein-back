@@ -16,11 +16,11 @@ package-mode = false
 [tool.poetry.dependencies]
 # Garder le même Python mineur sur Windows et dans l'image Docker.
 python = ">=3.13,<3.14"
-fastapi = "==0.142.2"
-pydantic = "==2.13.5"
-pydantic-settings = "==2.15.0"
-sqlalchemy = "==2.1.3"
-alembic = "==1.20.0"
+fastapi = "==0.162.0"
+pydantic = "==2.14.1"
+pydantic-settings = "==2.16.1"
+sqlalchemy = "==2.1.6"
+alembic = "==1.20.1"
 psycopg = { version = "==3.3.6", extras = ["binary"] }
 uvicorn = { version = "==0.54.0", extras = ["standard"] }
 # Argon2 protège les valeurs choisies par les utilisateurs ; ses paramètres sont
@@ -33,8 +33,8 @@ email-validator = "==2.3.0"
 [tool.poetry.group.dev.dependencies]
 # Les outils de vérification sont séparés des dépendances nécessaires au serveur.
 pytest = "==9.1.1"
-httpx2 = "==2.13.0"
-ruff = "==0.16.10"
+httpx2 = "==2.16.0"
+ruff = "==0.17.2"
 mypy = "==2.4.0"
 # Générer uniquement les certificats de l'environnement local, sans outil système externe.
 cryptography = "==50.0.2"

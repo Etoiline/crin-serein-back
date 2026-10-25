@@ -1,5 +1,6 @@
 # Changelog
 
+- Update FastAPI, Pydantic, SQLAlchemy, Alembic, HTTPX2, Ruff, and their locked transitive dependencies.
 - Add versioned terms drafts, immutable publications, atomic registration agreements, and private acceptance history.
 - Require renewed acceptance after material changes across business APIs, with PostgreSQL concurrency coverage.
 - Add protected admin role and account status updates with access revocation and concurrent last-admin safeguards.

@@ -209,6 +209,10 @@ def create_app(
                     "automatic",
                     "frequency_interval",
                     "frequency_unit",
+                    "offset",
+                    "limit",
+                    "month",
+                    "undated",
                 }
             elif care_request:
                 allowed = {

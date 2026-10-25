@@ -1,5 +1,6 @@
 # Changelog
 
+- Paginate effective reminders with date filters and add bounded monthly calendar summaries with complete counts.
 - Paginate owner-scoped care histories with filtered totals and add exact monthly expense aggregates.
 - Update FastAPI, Pydantic, SQLAlchemy, Alembic, HTTPX2, Ruff, and their locked transitive dependencies.
 - Add versioned terms drafts, immutable publications, atomic registration agreements, and private acceptance history.

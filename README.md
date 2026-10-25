@@ -151,6 +151,14 @@ contrôles SQL et refus publics sont réutilisés. La suppression du cheval reti
 rappels par cascade. Ces contrats et la présentation web sont validés le 14 octobre 2026 ;
 les notifications et le parcours de réalisation depuis un rappel restent à développer.
 
+La consultation des rappels est paginée en SQL : `/care-reminders` retourne
+`{ items, total, offset, limit }`, avec 25 résultats par défaut et 100 au maximum.
+Le calcul de date et les priorités précèdent la pagination. `due_date` filtre
+une journée et `undated=true` les règles sans date. `/care-reminders/calendar`
+résume le seul `month=AAAA-MM` demandé, avec les compteurs complets et deux
+aperçus par jour. Les calculs restent cohérents avec les aperçus Python aux fins
+de mois et aux bornes calendaires ; aucun changement de schéma n'est nécessaire.
+
 ## Démarrage avec Docker
 
 Sur une nouvelle machine, générer les secrets et certificats locaux avec l'outil dédié.

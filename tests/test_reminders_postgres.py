@@ -24,8 +24,10 @@ from crin_serein.core.config import Settings
 from crin_serein.db.session import create_database_engine
 from crin_serein.horses.models import Horse
 from crin_serein.main import create_app
+from crin_serein.reminders.listing import reminder_calendar, reminder_page
 from crin_serein.reminders.models import CareReminder
 from tests.auth_support import Mailbox, csrf_headers, login, post, register_verified
+from tests.test_reminder_pagination import assert_sql_calendar_arithmetic, populate_reminder_pages
 
 pytestmark = [
     pytest.mark.postgres,
@@ -49,6 +51,43 @@ def reminder_pg_engine() -> Iterator[Engine]:
         yield engine
     finally:
         engine.dispose()
+
+
+def test_reminder_pages_and_calendar_postgres(reminder_pg_engine: Engine) -> None:
+    """Vérifier les fenêtres SQL, les héritages et les dates natives avec le rôle limité."""
+    assert_sql_calendar_arithmetic(reminder_pg_engine)
+    owner_id, now = uuid4(), now_utc()
+    with Session(reminder_pg_engine) as database:
+        database.add(
+            User(
+                id=owner_id,
+                email=f"reminder-pages-{owner_id}@example.com",
+                password_hash="test-only",
+                email_verified_at=now,
+                created_at=now,
+            )
+        )
+        database.commit()
+        try:
+            horse = Horse(owner_id=owner_id, name="Serein", created_at=now, updated_at=now)
+            database.add(horse)
+            database.flush()
+            types = {item.code: item.id for item in database.scalars(select(CareType))}
+            populate_reminder_pages(database, horse, types)
+            first = reminder_page(database, owner_id, None, None, 0, 25)
+            second = reminder_page(database, owner_id, None, None, 25, 25)
+            assert first.total == second.total == 84
+            assert len(first.items) == len(second.items) == 25
+            assert not ({item.id for item in first.items} & {item.id for item in second.items})
+            month = reminder_calendar(database, owner_id, None, None, "2024-02")
+            assert month.undated_total == 30 and len(month.days) == 1
+            assert month.days[0].total == 31 and len(month.days[0].items) == 2
+            day = reminder_page(database, owner_id, None, None, 25, 25, date(2024, 2, 29))
+            assert day.total == 31 and len(day.items) == 6
+        finally:
+            database.execute(delete(Horse).where(Horse.owner_id == owner_id))
+            database.execute(delete(User).where(User.id == owner_id))
+            database.commit()
 
 
 def test_reminder_persistence_constraints_and_cascade(reminder_pg_engine: Engine) -> None:
@@ -175,7 +214,7 @@ def test_automatic_reminder_http_with_postgres(reminder_pg_engine: Engine) -> No
             assert response.status_code == 201 and response.json()["due_date"] == "2025-02-28"
             assert client.get(
                 "/care-reminders", params={"horse_id": horse_id, "care_type_id": vaccine}
-            ).json() == [response.json()]
+            ).json()["items"] == [response.json()]
             assert post(client, path, payload).status_code == 409
             updated = client.put(
                 response.headers["Location"],
@@ -237,7 +276,7 @@ def test_automatic_reminder_http_with_postgres(reminder_pg_engine: Engine) -> No
                 ).status_code
                 == 204
             )
-            assert client.get("/care-reminders").json() == []
+            assert client.get("/care-reminders").json()["items"] == []
             with Session(reminder_pg_engine) as database:
                 assert database.get(CareEvent, UUID(care.json()["id"])) is not None
         finally:

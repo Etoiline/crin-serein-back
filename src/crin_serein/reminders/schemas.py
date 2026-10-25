@@ -110,3 +110,28 @@ class GeneralReminderResult(BaseModel):
 
     rule: GeneralReminderView
     reminders: list[ReminderView]
+
+
+class ReminderListView(BaseModel):
+    """Borner les rappels effectifs avec le total de la sélection avant pagination."""
+
+    items: list[ReminderView]
+    total: int
+    offset: int
+    limit: int
+
+
+class ReminderCalendarDay(BaseModel):
+    """Fournir un compteur complet et au plus deux aperçus pour une journée."""
+
+    day: date
+    total: int
+    items: list[ReminderView]
+
+
+class ReminderCalendarView(BaseModel):
+    """Résumer le seul mois demandé et compter séparément les rappels sans date."""
+
+    month: str
+    days: list[ReminderCalendarDay]
+    undated_total: int

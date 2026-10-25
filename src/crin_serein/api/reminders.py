@@ -4,6 +4,7 @@ Les écritures attendent le commit et exigent le CSRF. Un ajout ne remplace jama
 un réglage existant ; les dates automatiques suivent les derniers soins correspondants.
 """
 
+from datetime import date
 from typing import Annotated
 from uuid import UUID
 
@@ -21,6 +22,7 @@ from crin_serein.care.models import CareEvent
 from crin_serein.care.services import validate_care_type
 from crin_serein.horses.models import Horse
 from crin_serein.horses.services import owned_horse
+from crin_serein.reminders.listing import reminder_calendar, reminder_page
 from crin_serein.reminders.models import CareReminder, GeneralCareReminder
 from crin_serein.reminders.schemas import (
     AutomaticReminderInput,
@@ -28,7 +30,9 @@ from crin_serein.reminders.schemas import (
     GeneralReminderResult,
     GeneralReminderView,
     HorseReminderSchedule,
+    ReminderCalendarView,
     ReminderInput,
+    ReminderListView,
     ReminderSchedule,
     ReminderView,
 )
@@ -72,19 +76,53 @@ def commit_reminder(database: Session) -> None:
         raise
 
 
-@router.get("/care-reminders", response_model=list[ReminderView])
+@router.get("/care-reminders", response_model=ReminderListView)
 def list_reminders(
     database: Database,
     user: AcceptedUser,
     horse_id: UUID | None = None,
     care_type_id: UUID | None = None,
-) -> list[ReminderView]:
-    """Calculer et trier les dates, avec les règles en attente après les échéances connues."""
+    offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    due_date: date | None = None,
+    undated: bool = False,
+) -> ReminderListView:
+    """Paginer les dates calculées, avec un filtre de journée ou de rappels sans date."""
+    if due_date is not None and undated:
+        raise HTTPException(
+            422,
+            detail={
+                "code": "validation_error",
+                "message": "Choisissez une journée ou les rappels sans date.",
+                "fields": ["due_date", "undated"],
+            },
+        )
     if horse_id is not None:
         owned_horse(database, horse_id, user.id)
     if care_type_id is not None:
         validate_care_type(database, care_type_id)
-    return effective_reminders(database, user.id, horse_id, care_type_id)
+    return reminder_page(
+        database, user.id, horse_id, care_type_id, offset, limit, due_date, undated
+    )
+
+
+@router.get("/care-reminders/calendar", response_model=ReminderCalendarView)
+def read_reminder_calendar(
+    database: Database,
+    user: AcceptedUser,
+    month: Annotated[
+        str,
+        Query(pattern=r"^([1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9])-(0[1-9]|1[0-2])$"),
+    ],
+    horse_id: UUID | None = None,
+    care_type_id: UUID | None = None,
+) -> ReminderCalendarView:
+    """Restituer le mois affiché sans charger tous les rappels du compte."""
+    if horse_id is not None:
+        owned_horse(database, horse_id, user.id)
+    if care_type_id is not None:
+        validate_care_type(database, care_type_id)
+    return reminder_calendar(database, user.id, horse_id, care_type_id, month)
 
 
 @router.get("/care-reminders/general", response_model=list[GeneralReminderView])

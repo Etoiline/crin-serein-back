@@ -1,5 +1,6 @@
 # Changelog
 
+- Add year and month filters to care histories before counting and pagination for expense navigation.
 - Paginate effective reminders with date filters and add bounded monthly calendar summaries with complete counts.
 - Paginate owner-scoped care histories with filtered totals and add exact monthly expense aggregates.
 - Update FastAPI, Pydantic, SQLAlchemy, Alembic, HTTPX2, Ruff, and their locked transitive dependencies.

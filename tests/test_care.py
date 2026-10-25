@@ -239,6 +239,83 @@ def test_history_pages_are_bounded_stable_and_filtered_before_count(
     assert len(care_client.get(path, params={"limit": 100}).json()["items"]) == 55
 
 
+@pytest.mark.parametrize("account_view", [True, False])
+def test_history_period_filters_before_pagination(
+    care_client: TestClient,
+    horse_id: str,
+    care_types: dict[str, str],
+    database_engine: Engine,
+    account_view: bool,
+) -> None:
+    """Relier le bilan annuel et mensuel à tous les soins, y compris au 29 février."""
+    now = now_utc()
+    values = [(date(2020, 2, 29), "cure")] * 30 + [
+        (date(2020, 1, 31), "cure"),
+        (date(2020, 3, 1), "cure"),
+        (date(2019, 12, 31), "cure"),
+        (date(2021, 1, 1), "cure"),
+        (date(2020, 2, 29), "marechal"),
+        (date(1, 1, 1), "cure"),
+        (date(9999, 12, 31), "cure"),
+    ]
+    with Session(database_engine) as database:
+        database.add_all(
+            [
+                CareEvent(
+                    horse_id=UUID(horse_id),
+                    care_type_id=UUID(care_types[code]),
+                    care_date=day,
+                    end_date=date(2020, 2, 29) if day == date(2019, 12, 31) else None,
+                    notes="Camille Élodie",
+                    created_at=now,
+                    updated_at=now,
+                )
+                for day, code in values
+            ]
+        )
+        database.commit()
+    path = "/care-events" if account_view else f"/horses/{horse_id}/care-events"
+    assert care_client.get(path, params={"year": 2020}).json()["total"] == 33
+    filters = {
+        "year": "2020",
+        "month": "2",
+        "care_type_id": care_types["cure"],
+        "q": "camille elodie",
+    }
+    if account_view:
+        filters["horse_id"] = horse_id
+    first = care_client.get(path, params=filters).json()
+    second = care_client.get(path, params=filters | {"offset": "25"}).json()
+    assert first["total"] == second["total"] == 30
+    assert len(first["items"]) == 25 and len(second["items"]) == 5
+    assert len({item["id"] for item in first["items"] + second["items"]}) == 30
+    assert all(item["care_date"] == "2020-02-29" for item in first["items"] + second["items"])
+    # Une cure commencée en décembre reste rattachée à ce mois, même si elle se poursuit.
+    assert care_client.get(path, params={"year": 2019, "month": 12}).json()["total"] == 1
+    assert care_client.get(path, params={"year": 2020, "month": 4}).json()["total"] == 0
+    for year, month in ((1, 1), (9999, 12)):
+        assert care_client.get(path, params={"year": year, "month": month}).json()["total"] == 1
+
+
+def test_history_rejects_invalid_periods(care_client: TestClient, horse_id: str) -> None:
+    """Refuser les bornes et un mois sans année plutôt que d'élargir la sélection."""
+    for path in ("/care-events", f"/horses/{horse_id}/care-events"):
+        for params, field in (
+            ({"year": "0"}, "year"),
+            ({"year": "10000"}, "year"),
+            ({"year": "2020.5"}, "year"),
+            ({"year": "invalide"}, "year"),
+            ({"year": "2020", "month": "0"}, "month"),
+            ({"year": "2020", "month": "13"}, "month"),
+            ({"year": "2020", "month": "2.5"}, "month"),
+            ({"month": "2"}, "year"),
+        ):
+            response = care_client.get(path, params=params)
+            assert response.status_code == 422
+            assert response.json()["error"]["fields"] == [field]
+            assert response.headers["Cache-Control"] == "no-store"
+
+
 def test_history_pagination_rejects_invalid_bounds(care_client: TestClient, horse_id: str) -> None:
     """Refuser une page négative, une taille excessive et les valeurs non entières."""
     for path in ("/care-events", f"/horses/{horse_id}/care-events"):

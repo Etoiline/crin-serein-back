@@ -80,6 +80,11 @@ les douze sommes mensuelles de toute la sélection, les nombres de soins et de
 prix renseignés, ainsi que les années disponibles du compte. Les montants sont
 transmis comme chaînes décimales exactes ; aucune migration n'est ajoutée.
 Elle réutilise les tables et les contrats existants.
+
+Les liens des dépenses vers l'historique utilisent `year` (1 à 9999) et
+`month` facultatif (1 à 12, avec une année obligatoire). Ces bornes sur la date
+du soin précèdent le comptage et la pagination, pour l'année complète comme
+pour un seul mois ; la date de début reste la référence d'une cure.
 Les deux lectures d'historique acceptent aussi `q`, limité à 200 caractères.
 Chaque mot doit figurer dans les notes, le produit ou le professionnel, sans
 distinction de casse ou d'accents, avec les filtres de cheval et de type conservés.

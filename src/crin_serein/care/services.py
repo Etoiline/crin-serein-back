@@ -1,5 +1,6 @@
 """Contrôler les références d'un soin et l'accès à son cheval dans les requêtes SQL."""
 
+from calendar import monthrange
 from datetime import date
 from typing import Literal
 from uuid import UUID
@@ -22,6 +23,8 @@ def care_history_query(
     horse_id: UUID | None = None,
     care_type_id: UUID | None = None,
     search: str = "",
+    year: int | None = None,
+    month: int | None = None,
 ) -> Select[CareEvent]:
     """Partager les mêmes droits et filtres avant le comptage et la pagination."""
     statement = (
@@ -35,6 +38,21 @@ def care_history_query(
     if care_type_id is not None:
         validate_care_type(database, care_type_id)
         statement = statement.where(CareEvent.care_type_id == care_type_id)
+    if month is not None and year is None:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "validation_error",
+                "message": "Choisissez une année pour filtrer les soins par mois.",
+                "fields": ["year"],
+            },
+        )
+    if year is not None:
+        # La date de début reste la référence des cures, comme dans les dépenses.
+        # Une borne inclusive évite de construire l'an 10000 pour décembre 9999.
+        first = date(year, month or 1, 1)
+        last = date(year, month, monthrange(year, month)[1]) if month else date(year, 12, 31)
+        statement = statement.where(CareEvent.care_date.between(first, last))
     return statement.where(care_search_condition(search))
 
 

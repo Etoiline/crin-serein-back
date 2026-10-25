@@ -53,9 +53,11 @@ def list_account_care_events(
     q: Annotated[str, Query(max_length=200, pattern=r"^[^\x00]*$")] = "",
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    year: Annotated[int | None, Query(ge=1, le=9999)] = None,
+    month: Annotated[int | None, Query(ge=1, le=12)] = None,
 ) -> CareListView:
     """Paginer les soins du seul responsable après les filtres et la recherche."""
-    statement = care_history_query(database, user.id, horse_id, care_type_id, q)
+    statement = care_history_query(database, user.id, horse_id, care_type_id, q, year, month)
     return care_history_page(database, statement, offset, limit)
 
 
@@ -80,9 +82,11 @@ def list_care_events(
     q: Annotated[str, Query(max_length=200, pattern=r"^[^\x00]*$")] = "",
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    year: Annotated[int | None, Query(ge=1, le=9999)] = None,
+    month: Annotated[int | None, Query(ge=1, le=12)] = None,
 ) -> CareListView:
     """Paginer le cheval autorisé avec le même comptage et le même tri que la vue globale."""
-    statement = care_history_query(database, user.id, horse_id, care_type_id, q)
+    statement = care_history_query(database, user.id, horse_id, care_type_id, q, year, month)
     return care_history_page(database, statement, offset, limit)
 
 

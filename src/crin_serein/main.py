@@ -229,6 +229,7 @@ def create_app(
                     "offset",
                     "limit",
                     "year",
+                    "month",
                 }
             elif request.url.path.startswith("/horses"):
                 allowed = {"name", "birth_date", "birth_year", "sex", "breed", "notes", "horse_id"}

@@ -128,6 +128,14 @@ def test_postgres_pagination_and_expense_aggregates(care_pg_engine: Engine) -> N
                 },
             ).json()
             assert selected["total"] == 33 and len(selected["items"]) == 5
+            # Les mêmes bornes mensuelles précèdent les deux requêtes de pagination.
+            for path in ("/care-events", f"/horses/{horse_id}/care-events"):
+                period = {"year": 2020, "month": 1, "offset": 25}
+                january = client.get(path, params=period).json()
+                assert january["total"] == 31 and len(january["items"]) == 6
+                assert all(item["care_date"] == "2020-01-01" for item in january["items"])
+                assert client.get(path, params={"year": 2020, "month": 2}).json()["total"] == 2
+                assert client.get(path, params={"year": 2019}).json()["total"] == 0
             expenses = client.get("/care-events/expenses", params={"year": 2020}).json()
             assert expenses["years"] == [2020] and len(expenses["months"]) == 12
             assert expenses["months"][0] == {

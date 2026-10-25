@@ -14,11 +14,21 @@ from sqlalchemy import func, select
 from crin_serein.auth.dependencies import AcceptedUser, CsrfSession, Database
 from crin_serein.auth.schemas import ErrorView
 from crin_serein.auth.security import now_utc
+from crin_serein.care.expenses import care_expenses
 from crin_serein.care.models import CareEvent, CareType
-from crin_serein.care.schemas import CareInput, CareTypeView, CareView
-from crin_serein.care.search import care_search_condition
-from crin_serein.care.services import owned_care, validate_care_type
-from crin_serein.horses.models import Horse
+from crin_serein.care.schemas import (
+    CareExpensesView,
+    CareInput,
+    CareListView,
+    CareTypeView,
+    CareView,
+)
+from crin_serein.care.services import (
+    care_history_page,
+    care_history_query,
+    owned_care,
+    validate_care_type,
+)
 from crin_serein.horses.services import owned_horse
 
 router = APIRouter(
@@ -34,56 +44,46 @@ def list_care_types(database: Database, user: AcceptedUser) -> list[CareTypeView
     return [CareTypeView.model_validate(care_type) for care_type in types]
 
 
-@router.get("/care-events", response_model=list[CareView])
+@router.get("/care-events", response_model=CareListView)
 def list_account_care_events(
     database: Database,
     user: AcceptedUser,
     horse_id: UUID | None = None,
     care_type_id: UUID | None = None,
     q: Annotated[str, Query(max_length=200, pattern=r"^[^\x00]*$")] = "",
-) -> list[CareView]:
-    """Regrouper les soins du seul responsable avec filtres et recherche cumulables.
-
-    La jointure limite les lignes avant leur chargement. Un cheval filtré étranger
-    reçoit le même refus qu'un cheval absent ; aucun identifiant de compte n'est accepté.
-    """
-    statement = (
-        select(CareEvent)
-        .join(Horse, Horse.id == CareEvent.horse_id)
-        .where(Horse.owner_id == user.id)
-    )
-    if horse_id is not None:
-        owned_horse(database, horse_id, user.id)
-        statement = statement.where(CareEvent.horse_id == horse_id)
-    if care_type_id is not None:
-        validate_care_type(database, care_type_id)
-        statement = statement.where(CareEvent.care_type_id == care_type_id)
-    statement = statement.where(care_search_condition(q))
-    events = database.scalars(
-        statement.order_by(CareEvent.care_date.desc(), CareEvent.created_at.desc(), CareEvent.id)
-    )
-    return [CareView.model_validate(care) for care in events]
+    offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+) -> CareListView:
+    """Paginer les soins du seul responsable après les filtres et la recherche."""
+    statement = care_history_query(database, user.id, horse_id, care_type_id, q)
+    return care_history_page(database, statement, offset, limit)
 
 
-@router.get("/horses/{horse_id}/care-events", response_model=list[CareView])
+@router.get("/care-events/expenses", response_model=CareExpensesView)
+def read_care_expenses(
+    database: Database,
+    user: AcceptedUser,
+    year: Annotated[int, Query(ge=1, le=9999)],
+    horse_id: UUID | None = None,
+    care_type_id: UUID | None = None,
+) -> CareExpensesView:
+    """Calculer tous les montants de la sélection, indépendamment de la pagination."""
+    return care_expenses(database, user.id, year, horse_id, care_type_id)
+
+
+@router.get("/horses/{horse_id}/care-events", response_model=CareListView)
 def list_care_events(
     horse_id: UUID,
     database: Database,
     user: AcceptedUser,
     care_type_id: UUID | None = None,
     q: Annotated[str, Query(max_length=200, pattern=r"^[^\x00]*$")] = "",
-) -> list[CareView]:
-    """Lire le cheval autorisé puis trier les soins correspondant au type et à la recherche."""
-    owned_horse(database, horse_id, user.id)
-    statement = select(CareEvent).where(CareEvent.horse_id == horse_id)
-    if care_type_id is not None:
-        validate_care_type(database, care_type_id)
-        statement = statement.where(CareEvent.care_type_id == care_type_id)
-    statement = statement.where(care_search_condition(q))
-    events = database.scalars(
-        statement.order_by(CareEvent.care_date.desc(), CareEvent.created_at.desc(), CareEvent.id)
-    )
-    return [CareView.model_validate(care) for care in events]
+    offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+) -> CareListView:
+    """Paginer le cheval autorisé avec le même comptage et le même tri que la vue globale."""
+    statement = care_history_query(database, user.id, horse_id, care_type_id, q)
+    return care_history_page(database, statement, offset, limit)
 
 
 @router.post("/horses/{horse_id}/care-events", response_model=CareView, status_code=201)

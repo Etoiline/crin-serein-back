@@ -7,7 +7,7 @@ retour de migration ni effacement global n'est exécuté sur cette base.
 
 import os
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -71,6 +71,90 @@ def test_migration_initializes_eight_stable_types(care_pg_engine: Engine) -> Non
         assert all(
             item.id == uuid5(NAMESPACE_URL, f"crin-serein:care-types:{item.code}") for item in types
         )
+
+
+def test_postgres_pagination_and_expense_aggregates(care_pg_engine: Engine) -> None:
+    """Vérifier les pages SQL et les sommes NUMERIC au-delà de 25 soins avec le rôle API."""
+    label = uuid4().hex
+    email = f"care-pagination-{label}@example.com"
+    settings = Settings(_env_file=None)
+    mailbox = Mailbox()
+    with TestClient(
+        create_app(settings, care_pg_engine, mailbox),
+        client=(label, 50000),
+        headers={"Origin": settings.public_web_url},
+    ) as client:
+        try:
+            register_verified(client, mailbox, email)
+            assert login(client, email).status_code == 200
+            types = {item["code"]: UUID(item["id"]) for item in client.get("/care-types").json()}
+            horse_id = post(client, "/horses", {"name": "Serein"}).json()["id"]
+            now = now_utc()
+            with Session(care_pg_engine) as database:
+                values = [(date(2020, 1, 1), "cure", Decimal("0.10"))] * 30 + [
+                    (date(2020, 1, 1), "cure", Decimal("0.20")),
+                    (date(2020, 2, 1), "marechal", Decimal("99999999.99")),
+                    (date(2020, 2, 2), "marechal", Decimal("99999999.99")),
+                    (date(2020, 3, 1), "cure", None),
+                    (date(2020, 3, 2), "cure", Decimal("0.00")),
+                ]
+                database.add_all(
+                    [
+                        CareEvent(
+                            horse_id=UUID(horse_id),
+                            care_type_id=types[code],
+                            care_date=day,
+                            price=price,
+                            professional="Camille Élodie",
+                            created_at=now,
+                            updated_at=now,
+                        )
+                        for day, code, price in values
+                    ]
+                )
+                database.commit()
+            first = client.get("/care-events").json()
+            second = client.get("/care-events", params={"offset": 25}).json()
+            assert first["total"] == second["total"] == 35
+            assert len(first["items"]) == 25 and len(second["items"]) == 10
+            assert len({item["id"] for item in first["items"] + second["items"]}) == 35
+            selected = client.get(
+                f"/horses/{horse_id}/care-events",
+                params={
+                    "care_type_id": str(types["cure"]),
+                    "q": "camille elodie",
+                    "offset": 28,
+                    "limit": 7,
+                },
+            ).json()
+            assert selected["total"] == 33 and len(selected["items"]) == 5
+            expenses = client.get("/care-events/expenses", params={"year": 2020}).json()
+            assert expenses["years"] == [2020] and len(expenses["months"]) == 12
+            assert expenses["months"][0] == {
+                "month": 1,
+                "total": "3.20",
+                "care_count": 31,
+                "priced_count": 31,
+            }
+            assert expenses["months"][1]["total"] == "199999999.98"
+            assert expenses["months"][2] == {
+                "month": 3,
+                "total": "0.00",
+                "care_count": 2,
+                "priced_count": 1,
+            }
+            filtered = client.get(
+                "/care-events/expenses",
+                params={"year": 2020, "horse_id": horse_id, "care_type_id": str(types["cure"])},
+            ).json()
+            assert filtered["months"][1]["care_count"] == 0
+            assert client.get("/care-events/expenses", params={"year": 9999}).status_code == 200
+        finally:
+            with Session(care_pg_engine) as database:
+                owners = select(User.id).where(User.email == email)
+                database.execute(delete(Horse).where(Horse.owner_id.in_(owners)))
+                database.execute(delete(User).where(User.email == email))
+                database.commit()
 
 
 def test_care_constraints_and_owned_horse_deletion(care_pg_engine: Engine) -> None:
@@ -224,20 +308,22 @@ def test_postgres_search_accents_literals_filters_and_owner(care_pg_engine: Engi
                 ):
                     response = client.get(route, params={"q": query})
                     assert response.status_code == 200, response.text
-                    assert response.json() == [expected]
-                assert client.get(route, params={"q": "' OR 1=1 --"}).json() == []
+                    assert response.json()["items"] == [expected]
+                assert client.get(route, params={"q": "' OR 1=1 --"}).json()["items"] == []
             assert client.get(
                 "/care-events",
                 params={"horse_id": horse_id, "care_type_id": types["cure"], "q": "argile"},
-            ).json() == [expected]
+            ).json()["items"] == [expected]
             assert (
-                client.get(path, params={"care_type_id": types["marechal"], "q": "argile"}).json()
+                client.get(path, params={"care_type_id": types["marechal"], "q": "argile"}).json()[
+                    "items"
+                ]
                 == []
             )
             assert post(client, "/auth/logout", {}).status_code == 204
             register_verified(client, mailbox, emails[1])
             assert login(client, emails[1]).status_code == 200
-            assert client.get("/care-events", params={"q": "camille argile"}).json() == []
+            assert client.get("/care-events", params={"q": "camille argile"}).json()["items"] == []
             assert client.get(path, params={"q": "argile"}).status_code == 404
             assert (
                 client.get("/care-events", params={"horse_id": horse_id, "q": "argile"}).status_code
@@ -286,11 +372,13 @@ def test_postgres_care_api_journey(care_pg_engine: Engine) -> None:
             assert created.headers["Location"] == detail
             assert client.get(detail).json() == care
             assert care["price"] == "0.10"
-            assert client.get(path, params={"care_type_id": types["cure"]}).json() == [care]
-            assert client.get("/care-events").json() == [care]
+            assert client.get(path, params={"care_type_id": types["cure"]}).json()["items"] == [
+                care
+            ]
+            assert client.get("/care-events").json()["items"] == [care]
             assert client.get(
                 "/care-events", params={"horse_id": horse_id, "care_type_id": types["cure"]}
-            ).json() == [care]
+            ).json()["items"] == [care]
             with Session(care_pg_engine) as database:
                 saved = database.get(CareEvent, UUID(care["id"]))
                 assert saved is not None and str(saved.horse_id) == horse_id
@@ -330,18 +418,20 @@ def test_postgres_care_api_journey(care_pg_engine: Engine) -> None:
                 is updated["price"]
                 is None
             )
-            assert client.get(path, params={"care_type_id": types["cure"]}).json() == []
-            assert client.get(path, params={"care_type_id": types["marechal"]}).json() == [updated]
+            assert client.get(path, params={"care_type_id": types["cure"]}).json()["items"] == []
+            assert client.get(path, params={"care_type_id": types["marechal"]}).json()["items"] == [
+                updated
+            ]
             kept_path = f"/horses/{kept_horse}/care-events"
             kept = post(client, kept_path, replacement).json()
-            assert {item["id"] for item in client.get("/care-events").json()} == {
+            assert {item["id"] for item in client.get("/care-events").json()["items"]} == {
                 updated["id"],
                 kept["id"],
             }
             assert post(client, "/auth/logout", {}).status_code == 204
             register_verified(client, mailbox, emails[1])
             assert login(client, emails[1]).status_code == 200
-            assert client.get("/care-events").json() == []
+            assert client.get("/care-events").json()["items"] == []
             assert client.get("/care-events", params={"horse_id": horse_id}).status_code == 404
             assert client.get(path).status_code == 404
             assert client.get(detail).status_code == 404
@@ -363,10 +453,10 @@ def test_postgres_care_api_journey(care_pg_engine: Engine) -> None:
                 detail, headers={**csrf_headers(client), "Content-Type": "application/json"}
             )
             assert deleted.status_code == 204 and deleted.content == b""
-            assert client.get(path).json() == []
+            assert client.get(path).json()["items"] == []
             assert client.get(f"/horses/{horse_id}").status_code == 200
-            assert client.get(kept_path).json() == [kept]
-            assert client.get("/care-events").json() == [kept]
+            assert client.get(kept_path).json()["items"] == [kept]
+            assert client.get("/care-events").json()["items"] == [kept]
             assert len(client.get("/care-types").json()) == 8
         finally:
             with Session(care_pg_engine) as database:

@@ -5,7 +5,7 @@ vérifie séparément le catalogue migré, la persistance et les références r�
 Les erreurs contrôlent aussi l'absence d'écriture et de données privées exposées.
 """
 
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from sqlite3 import Connection
 from typing import Any, cast
@@ -95,7 +95,7 @@ def test_complete_care_journey(
     assert catalog.status_code == 200
     assert catalog.headers["Cache-Control"] == "no-store"
     assert {item["code"]: item["id"] for item in catalog.json()} == care_types
-    assert care_client.get(path).json() == []
+    assert care_client.get(path).json()["items"] == []
     future = (now_utc().date() + timedelta(days=10)).isoformat()
     response = post(
         care_client,
@@ -120,7 +120,7 @@ def test_complete_care_journey(
     assert care["price"] == "85.50"
     assert "owner_id" not in care
     assert care_client.get(detail).json() == care
-    assert care_client.get(path).json() == [care]
+    assert care_client.get(path).json()["items"] == [care]
     changed = put_care(
         care_client, detail, care_input(care_types, care_type_id=care_types["marechal"])
     )
@@ -148,7 +148,7 @@ def test_complete_care_journey(
     assert (
         care_client.get(detail).status_code == delete_care(care_client, detail).status_code == 404
     )
-    assert care_client.get(path).json() == []
+    assert care_client.get(path).json()["items"] == []
     assert care_client.get(f"/horses/{horse_id}").status_code == 200
     assert care_client.get("/care-types").json() == catalog.json()
 
@@ -170,24 +170,208 @@ def test_history_order_filter_and_duplicate_day(
             care_date="2019-12-31",
         ),
     ).json()
-    assert care_client.get(path).json() == [recent, same_day, first, marechal]
-    assert care_client.get(path, params={"care_type_id": care_types["cure"]}).json() == [
+    assert care_client.get(path).json()["items"] == [recent, same_day, first, marechal]
+    assert care_client.get(path, params={"care_type_id": care_types["cure"]}).json()["items"] == [
         recent,
         same_day,
         first,
     ]
-    assert care_client.get(path, params={"care_type_id": care_types["vaccin"]}).json() == []
+    assert (
+        care_client.get(path, params={"care_type_id": care_types["vaccin"]}).json()["items"] == []
+    )
     for invalid in ("invalid", str(uuid4())):
         response = care_client.get(path, params={"care_type_id": invalid})
         assert response.status_code == 422
         assert response.json()["error"]["fields"] == ["care_type_id"]
 
 
+@pytest.mark.parametrize("account_view", [True, False])
+def test_history_pages_are_bounded_stable_and_filtered_before_count(
+    care_client: TestClient,
+    horse_id: str,
+    care_types: dict[str, str],
+    database_engine: Engine,
+    account_view: bool,
+) -> None:
+    """Parcourir trois pages à dates égales et compter les filtres avant le découpage."""
+    now = now_utc()
+    with Session(database_engine) as database:
+        database.add_all(
+            [
+                CareEvent(
+                    id=UUID(int=index + 1),
+                    horse_id=UUID(horse_id),
+                    care_type_id=UUID(care_types["cure" if index < 30 else "marechal"]),
+                    care_date=date(2020, 1, 1),
+                    notes="Élodie argile" if index < 30 else None,
+                    created_at=now,
+                    updated_at=now,
+                )
+                for index in range(55)
+            ]
+        )
+        database.commit()
+    path = "/care-events" if account_view else f"/horses/{horse_id}/care-events"
+    pages = [care_client.get(path, params={"offset": offset}).json() for offset in (0, 25, 50)]
+    assert [len(page["items"]) for page in pages] == [25, 25, 5]
+    assert all(page["total"] == 55 and page["limit"] == 25 for page in pages)
+    assert [page["offset"] for page in pages] == [0, 25, 50]
+    assert [item["id"] for page in pages for item in page["items"]] == [
+        str(UUID(int=index + 1)) for index in range(55)
+    ]
+    filters = {"care_type_id": care_types["cure"], "q": "ELODIE argile", "offset": "25"}
+    if account_view:
+        filters["horse_id"] = horse_id
+    filtered = care_client.get(path, params=filters)
+    assert filtered.status_code == 200
+    assert filtered.headers["Cache-Control"] == "no-store"
+    assert filtered.json()["total"] == 30
+    assert [item["id"] for item in filtered.json()["items"]] == [
+        str(UUID(int=index)) for index in range(26, 31)
+    ]
+    assert care_client.get(path, params={"offset": 100}).json() == {
+        "items": [],
+        "total": 55,
+        "offset": 100,
+        "limit": 25,
+    }
+    assert care_client.get(path, params={"limit": 100}).json()["total"] == 55
+    assert len(care_client.get(path, params={"limit": 100}).json()["items"]) == 55
+
+
+def test_history_pagination_rejects_invalid_bounds(care_client: TestClient, horse_id: str) -> None:
+    """Refuser une page négative, une taille excessive et les valeurs non entières."""
+    for path in ("/care-events", f"/horses/{horse_id}/care-events"):
+        for field, value in (
+            ("offset", "-1"),
+            ("offset", "2147483648"),
+            ("offset", "invalide"),
+            ("limit", "0"),
+            ("limit", "101"),
+            ("limit", "1.5"),
+        ):
+            response = care_client.get(path, params={field: value})
+            assert response.status_code == 422
+            assert response.json()["error"]["fields"] == [field]
+            assert response.headers["Cache-Control"] == "no-store"
+
+
+def test_expenses_cover_all_pages_and_keep_exact_monthly_totals(
+    care_client: TestClient, horse_id: str, care_types: dict[str, str], database_engine: Engine
+) -> None:
+    """Additionner au-delà de 25 soins, conserver le gratuit et les années hors filtre."""
+    path = f"/horses/{horse_id}/care-events"
+    now = now_utc()
+    with Session(database_engine) as database:
+        database.add_all(
+            [
+                CareEvent(
+                    horse_id=UUID(horse_id),
+                    care_type_id=UUID(care_types["cure"]),
+                    care_date=date(2020, 1, 1),
+                    price=Decimal("0.10"),
+                    created_at=now,
+                    updated_at=now,
+                )
+                for _ in range(30)
+            ]
+        )
+        database.commit()
+    post(care_client, path, care_input(care_types, price="0.20"))
+    post(care_client, path, care_input(care_types, price="0.00"))
+    post(care_client, path, care_input(care_types, price=None))
+    post(
+        care_client,
+        path,
+        care_input(care_types, care_date="2019-12-31", end_date="2020-02-01", price="85.50"),
+    )
+    post(
+        care_client,
+        path,
+        care_input(
+            care_types,
+            care_date="2020-02-01",
+            care_type_id=care_types["marechal"],
+            price="99999999.99",
+        ),
+    )
+    post(
+        care_client,
+        path,
+        care_input(
+            care_types,
+            care_date="2020-02-02",
+            care_type_id=care_types["marechal"],
+            price="99999999.99",
+        ),
+    )
+    selected = care_client.get(
+        "/care-events/expenses",
+        params={"year": 2020, "horse_id": horse_id, "care_type_id": care_types["cure"]},
+    )
+    assert selected.status_code == 200
+    assert selected.headers["Cache-Control"] == "no-store"
+    assert selected.json()["years"] == [2020, 2019]
+    assert selected.json()["months"][0] == {
+        "month": 1,
+        "total": "3.20",
+        "care_count": 33,
+        "priced_count": 32,
+    }
+    assert selected.json()["months"][1:] == [
+        {"month": month, "total": "0.00", "care_count": 0, "priced_count": 0}
+        for month in range(2, 13)
+    ]
+    all_types = care_client.get("/care-events/expenses", params={"year": 2020}).json()
+    assert all_types["months"][1]["total"] == "199999999.98"
+    previous = care_client.get("/care-events/expenses", params={"year": 2019}).json()
+    assert previous["months"][11]["total"] == "85.50"
+    assert all(month["total"] == "0.00" for month in previous["months"][:11])
+    empty = care_client.get("/care-events/expenses", params={"year": 9999}).json()
+    assert empty["year"] == 9999 and empty["years"] == [2020, 2019]
+    assert all(month["care_count"] == 0 for month in empty["months"])
+
+
+def test_expenses_validate_filters_and_exclude_foreign_accounts(
+    care_client: TestClient,
+    horse_id: str,
+    care_types: dict[str, str],
+    mailbox: Mailbox,
+    settings: Settings,
+) -> None:
+    """Protéger les montants, les années et les filtres avec les droits du carnet."""
+    post(care_client, f"/horses/{horse_id}/care-events", care_input(care_types, price="85.50"))
+    for field, value in (
+        ("year", "0"),
+        ("year", "10000"),
+        ("year", "2020.5"),
+        ("care_type_id", str(uuid4())),
+    ):
+        response = care_client.get("/care-events/expenses", params={"year": "2020", field: value})
+        assert response.status_code == 422 and response.json()["error"]["fields"] == [field]
+    with TestClient(care_client.app, headers={"Origin": settings.public_web_url}) as other:
+        assert other.get("/care-events/expenses", params={"year": 2020}).status_code == 401
+        register_verified(other, mailbox, "autre@example.com")
+        assert login(other, "autre@example.com").status_code == 200
+        response = other.get("/care-events/expenses", params={"year": 2020})
+        assert response.status_code == 200 and response.json()["years"] == []
+        assert all(
+            month["care_count"] == 0 and month["total"] == "0.00"
+            for month in response.json()["months"]
+        )
+        assert (
+            other.get(
+                "/care-events/expenses", params={"year": 2020, "horse_id": horse_id}
+            ).status_code
+            == 404
+        )
+
+
 def test_account_care_history_combines_both_filters(
     care_client: TestClient, horse_id: str, care_types: dict[str, str]
 ) -> None:
     """Regrouper les chevaux, trier leurs soins et combiner cheval et type."""
-    assert care_client.get("/care-events").json() == []
+    assert care_client.get("/care-events").json()["items"] == []
     second_horse = post(care_client, "/horses", {"name": "Rivage"}).json()["id"]
     first = post(
         care_client, f"/horses/{horse_id}/care-events", care_input(care_types, price="85.50")
@@ -200,19 +384,21 @@ def test_account_care_history_combines_both_filters(
     cure = post(care_client, f"/horses/{second_horse}/care-events", care_input(care_types)).json()
     response = care_client.get("/care-events")
     assert response.status_code == 200 and response.headers["Cache-Control"] == "no-store"
-    assert response.json() == [recent, cure, first]
-    assert care_client.get("/care-events", params={"horse_id": horse_id}).json() == [first]
-    assert care_client.get("/care-events", params={"care_type_id": care_types["cure"]}).json() == [
+    assert response.json()["items"] == [recent, cure, first]
+    assert care_client.get("/care-events", params={"horse_id": horse_id}).json()["items"] == [first]
+    assert care_client.get("/care-events", params={"care_type_id": care_types["cure"]}).json()[
+        "items"
+    ] == [
         cure,
         first,
     ]
     assert care_client.get(
         "/care-events", params={"horse_id": second_horse, "care_type_id": care_types["cure"]}
-    ).json() == [cure]
+    ).json()["items"] == [cure]
     assert (
         care_client.get(
             "/care-events", params={"horse_id": horse_id, "care_type_id": care_types["marechal"]}
-        ).json()
+        ).json()["items"]
         == []
     )
     for field in ("horse_id", "care_type_id"):
@@ -238,21 +424,23 @@ def test_account_care_history_excludes_foreign_accounts(
     with TestClient(care_client.app, headers={"Origin": settings.public_web_url}) as other:
         register_verified(other, mailbox, "autre@example.com")
         assert login(other, "autre@example.com").status_code == 200
-        assert other.get("/care-events").json() == []
+        assert other.get("/care-events").json()["items"] == []
         own_horse = post(other, "/horses", {"name": "Autre"}).json()["id"]
         own_care = post(other, f"/horses/{own_horse}/care-events", care_input(care_types)).json()
-        assert other.get("/care-events").json() == [own_care]
-        assert other.get("/care-events", params={"q": "prive"}).json() == []
-        assert care_client.get("/care-events", params={"q": "PRIVÉ"}).json() == [private_care]
-        assert other.get("/care-events", params={"care_type_id": care_types["cure"]}).json() == [
-            own_care
+        assert other.get("/care-events").json()["items"] == [own_care]
+        assert other.get("/care-events", params={"q": "prive"}).json()["items"] == []
+        assert care_client.get("/care-events", params={"q": "PRIVÉ"}).json()["items"] == [
+            private_care
         ]
+        assert other.get("/care-events", params={"care_type_id": care_types["cure"]}).json()[
+            "items"
+        ] == [own_care]
         foreign = other.get("/care-events", params={"horse_id": horse_id})
         missing = other.get("/care-events", params={"horse_id": str(uuid4())})
         assert foreign.status_code == missing.status_code == 404
         assert foreign.json() == missing.json()
         assert foreign.headers["Cache-Control"] == "no-store"
-        assert care_client.get("/care-events").json() == [private_care]
+        assert care_client.get("/care-events").json()["items"] == [private_care]
 
 
 @pytest.mark.parametrize("account_view", [True, False])
@@ -284,12 +472,12 @@ def test_search_matches_all_words_across_text_fields(
     response = care_client.get("/care-events" if account_view else path, params={"q": query})
     assert response.status_code == 200 and response.headers["Cache-Control"] == "no-store"
     if query == "argile":
-        assert expected["id"] in {item["id"] for item in response.json()}
-        assert len(response.json()) == 2
+        assert expected["id"] in {item["id"] for item in response.json()["items"]}
+        assert response.json()["total"] == 2
     else:
-        assert response.json() == [expected]
-    assert care_client.get(path, params={"q": "eTAT"}).json() == [expected]
-    assert care_client.get(path, params={"q": "camille absent"}).json() == []
+        assert response.json()["items"] == [expected]
+    assert care_client.get(path, params={"q": "eTAT"}).json()["items"] == [expected]
+    assert care_client.get(path, params={"q": "camille absent"}).json()["items"] == []
 
 
 def test_search_combines_horse_type_and_preserves_date_order(
@@ -315,13 +503,13 @@ def test_search_combines_horse_type_and_preserves_date_order(
         care_input(care_types, professional="Camille"),
     )
     filters = {"horse_id": horse_id, "care_type_id": care_types["cure"], "q": "camille"}
-    assert care_client.get("/care-events", params=filters).json() == [first]
-    assert care_client.get(path, params={"q": "camille"}).json() == [recent, first]
+    assert care_client.get("/care-events", params=filters).json()["items"] == [first]
+    assert care_client.get(path, params={"q": "camille"}).json()["items"] == [recent, first]
     assert care_client.get(
         path, params={"care_type_id": care_types["cure"], "q": "camille"}
-    ).json() == [first]
+    ).json()["items"] == [first]
     for query in ("", " \t\n ", " " * 200):
-        assert care_client.get(path, params={"q": query}).json() == [recent, first]
+        assert care_client.get(path, params={"q": query}).json()["items"] == [recent, first]
 
 
 @pytest.mark.parametrize("query", ["50%", "lot_1", "a/b", "' OR 1=1 --", "\\"])
@@ -333,7 +521,7 @@ def test_search_treats_sql_characters_as_literal_text(
     expected = post(care_client, path, care_input(care_types, notes=f"Valeur {query}")).json()
     post(care_client, path, care_input(care_types, notes="50X lot-1 ab Valeur"))
     for route in (path, "/care-events"):
-        assert care_client.get(route, params={"q": query}).json() == [expected]
+        assert care_client.get(route, params={"q": query}).json()["items"] == [expected]
 
 
 @pytest.mark.parametrize("query", ["x" * 201, "texte\x00"])
@@ -416,7 +604,7 @@ def test_price_remains_exact_in_create_read_and_update(
     detail = f"{path}/{care['id']}"
     assert care["price"] == expected
     assert care_client.get(detail).json() == care
-    assert care_client.get(path).json() == [care]
+    assert care_client.get(path).json()["items"] == [care]
     with Session(database_engine) as database:
         saved = database.get(CareEvent, UUID(care["id"]))
         assert saved is not None
@@ -491,7 +679,7 @@ def test_invalid_input_never_persists(
             "fields": fields,
         }
     }
-    assert care_client.get(path).json() == []
+    assert care_client.get(path).json()["items"] == []
 
 
 def test_required_fields_and_cure_only_end_date(
@@ -579,7 +767,7 @@ def test_mutations_require_csrf_origin_and_json(
             ).status_code
             == 415
         )
-    assert care_client.get(path).json() == [care]
+    assert care_client.get(path).json()["items"] == [care]
 
 
 def test_absent_expired_and_revoked_sessions_are_rejected(
@@ -644,7 +832,7 @@ def test_failed_commit_keeps_previous_care(
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "service_unavailable"
     assert "SQL privé" not in response.text
-    assert care_client.get(path).json() == [care]
+    assert care_client.get(path).json()["items"] == [care]
 
 
 def test_invalid_body_and_openapi_use_care_contracts(

@@ -362,7 +362,7 @@ def test_automatic_rule_tracks_care_changes(
     for record in client.get(
         "/care-events",
         params={"horse_id": reminder_horse, "care_type_id": reminder_types["vaccin"]},
-    ).json():
+    ).json()["items"]:
         assert (
             client.delete(
                 f"{care_path}/{record['id']}",
@@ -720,7 +720,10 @@ def test_specific_overrides_general_and_deletion_restores_current_rule(
     assert len(restored) == 1 and restored[0]["source"] == "general"
     assert restored[0]["due_date"] == "2026-02-28" and restored[0]["frequency_interval"] == 2
     assert client.get("/care-reminders/general").json() == [changed["rule"]]
-    assert client.get(f"/horses/{reminder_horse}/care-events").json()[0]["id"] == care.json()["id"]
+    assert (
+        client.get(f"/horses/{reminder_horse}/care-events").json()["items"][0]["id"]
+        == care.json()["id"]
+    )
 
 
 def test_general_deletion_and_foreign_access_leave_exceptions_and_manual_dates(

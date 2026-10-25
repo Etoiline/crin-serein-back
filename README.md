@@ -73,6 +73,12 @@ Le catalogue et les soins portent `Cache-Control: no-store`, erreurs comprises.
 La lecture privée `GET /care-events` regroupe les soins de tous les chevaux du
 responsable connecté. Ses paramètres facultatifs `horse_id` et `care_type_id`
 se combinent ; la jointure SQL exclut les autres comptes avant chargement.
+Les deux historiques retournent `{ items, total, offset, limit }`, avec 25 soins
+par défaut et 100 au maximum. Les filtres et la recherche précèdent le comptage
+et la pagination SQL. `GET /care-events/expenses?year=2026` calcule séparément
+les douze sommes mensuelles de toute la sélection, les nombres de soins et de
+prix renseignés, ainsi que les années disponibles du compte. Les montants sont
+transmis comme chaînes décimales exactes ; aucune migration n'est ajoutée.
 Elle réutilise les tables et les contrats existants.
 Les deux lectures d'historique acceptent aussi `q`, limité à 200 caractères.
 Chaque mot doit figurer dans les notes, le produit ou le professionnel, sans

@@ -5,12 +5,55 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from crin_serein.auth.services import auth_error
 from crin_serein.care.models import CareEvent, CareType
+from crin_serein.care.schemas import CareListView, CareView
+from crin_serein.care.search import care_search_condition
 from crin_serein.horses.models import Horse
+from crin_serein.horses.services import owned_horse
+
+
+def care_history_query(
+    database: Session,
+    owner_id: UUID,
+    horse_id: UUID | None = None,
+    care_type_id: UUID | None = None,
+    search: str = "",
+) -> Select[CareEvent]:
+    """Partager les mêmes droits et filtres avant le comptage et la pagination."""
+    statement = (
+        select(CareEvent)
+        .join(Horse, Horse.id == CareEvent.horse_id)
+        .where(Horse.owner_id == owner_id)
+    )
+    if horse_id is not None:
+        owned_horse(database, horse_id, owner_id)
+        statement = statement.where(CareEvent.horse_id == horse_id)
+    if care_type_id is not None:
+        validate_care_type(database, care_type_id)
+        statement = statement.where(CareEvent.care_type_id == care_type_id)
+    return statement.where(care_search_condition(search))
+
+
+def care_history_page(
+    database: Session, statement: Select[CareEvent], offset: int, limit: int
+) -> CareListView:
+    """Limiter les lignes en SQL avec un ordre stable, y compris à dates identiques."""
+    total = database.scalar(select(func.count()).select_from(statement.subquery())) or 0
+    events = database.scalars(
+        statement.order_by(CareEvent.care_date.desc(), CareEvent.created_at.desc(), CareEvent.id)
+        .offset(offset)
+        .limit(limit)
+    )
+    return CareListView(
+        items=[CareView.model_validate(care) for care in events],
+        total=total,
+        offset=offset,
+        limit=limit,
+    )
 
 
 def invalid_care_field(field: Literal["care_type_id", "end_date"]) -> HTTPException:

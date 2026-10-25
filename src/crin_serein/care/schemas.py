@@ -131,3 +131,34 @@ class CareView(BaseModel):
     def serialize_price(self, value: Decimal | None) -> str | None:
         """Garder les centimes exacts et un format stable dans les réponses JSON."""
         return format(value, ".2f") if value is not None else None
+
+
+class CareListView(BaseModel):
+    """Borner l'historique et compter tous les soins correspondant aux filtres."""
+
+    items: list[CareView]
+    total: int
+    offset: int
+    limit: int
+
+
+class CareExpenseMonth(BaseModel):
+    """Transmettre une somme mensuelle exacte et distinguer les soins sans prix."""
+
+    month: int
+    total: Decimal
+    care_count: int
+    priced_count: int
+
+    @field_serializer("total", when_used="json")
+    def serialize_total(self, value: Decimal) -> str:
+        """Ne pas limiter une somme au plafond d'un soin ni passer par un flottant."""
+        return format(value, ".2f")
+
+
+class CareExpensesView(BaseModel):
+    """Fournir les douze mois d'une année sans charger un historique paginé."""
+
+    year: int
+    years: list[int]
+    months: list[CareExpenseMonth]

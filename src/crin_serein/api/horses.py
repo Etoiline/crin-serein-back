@@ -10,10 +10,15 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Query, Response
 
-from crin_serein.auth.dependencies import AcceptedUser, CsrfSession, Database
+from crin_serein.auth.dependencies import AcceptedUser, AuthSettings, CsrfSession, Database
 from crin_serein.auth.schemas import ErrorView
 from crin_serein.auth.security import now_utc
 from crin_serein.auth.services import auth_error
+from crin_serein.demo.limits import (
+    DemoWriter,
+    ensure_demo_capacity,
+    ensure_demo_photo_capacity,
+)
 from crin_serein.horses.listing import HorseSexFilter, horse_options, horse_page
 from crin_serein.horses.models import Horse
 from crin_serein.horses.schemas import HorseInput, HorseListView, HorseOptionView, HorseView
@@ -22,7 +27,7 @@ from crin_serein.horses.services import owned_horse
 router = APIRouter(
     prefix="/horses",
     tags=["Chevaux"],
-    responses={status: {"model": ErrorView} for status in (401, 403, 404, 415, 422, 503)},
+    responses={status: {"model": ErrorView} for status in (401, 403, 404, 409, 415, 422, 429, 503)},
 )
 
 
@@ -51,9 +56,12 @@ def create_horse(
     response: Response,
     database: Database,
     csrf: CsrfSession,
-    user: AcceptedUser,
+    user: DemoWriter,
+    settings: AuthSettings,
 ) -> HorseView:
     """Déduire le responsable de la session et confirmer la transaction avant le 201."""
+    ensure_demo_capacity(database, settings, user.id, "horses")
+    ensure_demo_photo_capacity(database, settings, user.id, payload.photo)
     now = now_utc()
     horse = Horse(
         owner_id=user.id,
@@ -91,7 +99,8 @@ def update_horse(
     payload: HorseInput,
     database: Database,
     csrf: CsrfSession,
-    user: AcceptedUser,
+    user: DemoWriter,
+    settings: AuthSettings,
 ) -> HorseView:
     """Remplacer les champs de la fiche sans modifier son identifiant ni son responsable.
 
@@ -100,6 +109,8 @@ def update_horse(
     du commit est gérée par l'application sans annoncer de sauvegarde réussie.
     """
     horse = owned_horse(database, horse_id, user.id)
+    if "photo" in payload.model_fields_set:
+        ensure_demo_photo_capacity(database, settings, user.id, payload.photo, horse_id)
     for field, value in payload.model_dump(exclude={"photo"}).items():
         setattr(horse, field, value)
     # Un ancien client peut modifier une fiche sans connaître les photos.
@@ -113,7 +124,7 @@ def update_horse(
 
 
 @router.delete("/{horse_id}", status_code=204)
-def delete_horse(horse_id: UUID, database: Database, csrf: CsrfSession, user: AcceptedUser) -> None:
+def delete_horse(horse_id: UUID, database: Database, csrf: CsrfSession, user: DemoWriter) -> None:
     """Supprimer la fiche du responsable et ses soins, puis confirmer après le commit.
 
     La référence SQL CASCADE retire l'historique de cette fiche dans la même

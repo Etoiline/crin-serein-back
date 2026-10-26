@@ -9,6 +9,10 @@ Version de l'API : `0.4.0`, déclarée dans `pyproject.toml` et synchronisée av
 
 ## Démonstration Railway
 
+La branche `demo`, créée depuis `dev`, sert de source au déploiement de démonstration.
+`dev` conserve le développement commun et `main` est destinée aux versions validées
+de l'application réelle. La sélection de branche dans Railway est décrite dans le guide.
+
 La [préparation Railway et OVHcloud](../crin-serein-doc/guides/deployer-demo-railway-ovh.md)
 décrit le déploiement demandé pour `crinserein.etoiline.dev` : base dédiée avec TLS
 vérifié, migrations par un rôle distinct et API privée derrière le relais web.
@@ -18,6 +22,14 @@ Au démarrage, le seul compte fictif est préparé avec trois chevaux, 40 soins 
 des rappels. Son carnet est restauré chaque jour à Paris ; les parcours personnels
 et administratifs sont refusés côté API. Une base contenant d'autres comptes ou
 textes d'utilisation est refusée. La préparation ne modifie pas les services distants.
+
+Le carnet partagé est plafonné par défaut à 15 chevaux, 200 soins, 100 rappels
+enregistrés et 20 Mio de photos réencodées. Les ajouts, modifications et suppressions
+partagent une limite de 30 écritures par minute et par adresse IP. Les réglages
+`DEMO_MAX_*`, `DEMO_WRITE_LIMIT` et `DEMO_WRITE_WINDOW_SECONDS` sont décrits dans
+le guide Railway et restent inactifs hors démo. Les contrôles de capacité sont
+sérialisés avec la restauration quotidienne ; les refus ne conservent aucune
+modification métier et les lectures restent accessibles.
 
 ## Administration des comptes
 

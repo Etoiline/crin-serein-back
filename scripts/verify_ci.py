@@ -114,6 +114,7 @@ def main() -> int:
                 "EMAIL_",
                 "MAIL_",
                 "ACCOUNT_",
+                "DEMO_",
             )
         )
         and key

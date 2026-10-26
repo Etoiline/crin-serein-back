@@ -13,13 +13,14 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from crin_serein.auth.dependencies import AcceptedUser, CsrfSession, Database
+from crin_serein.auth.dependencies import AcceptedUser, AuthSettings, CsrfSession, Database
 from crin_serein.auth.models import User
 from crin_serein.auth.schemas import ErrorView
 from crin_serein.auth.security import now_utc
 from crin_serein.auth.services import auth_error
 from crin_serein.care.models import CareEvent
 from crin_serein.care.services import validate_care_type
+from crin_serein.demo.limits import DemoWriter, ensure_demo_capacity
 from crin_serein.horses.models import Horse
 from crin_serein.horses.services import owned_horse
 from crin_serein.reminders.listing import reminder_calendar, reminder_page
@@ -48,7 +49,7 @@ from crin_serein.reminders.services import (
 
 router = APIRouter(
     tags=["Rappels"],
-    responses={status: {"model": ErrorView} for status in (401, 403, 404, 409, 415, 422, 503)},
+    responses={status: {"model": ErrorView} for status in (401, 403, 404, 409, 415, 422, 429, 503)},
 )
 
 
@@ -143,7 +144,7 @@ def delete_general_reminder(
     reminder_id: UUID,
     database: Database,
     csrf: CsrfSession,
-    user: AcceptedUser,
+    user: DemoWriter,
 ) -> Response:
     """Retirer seulement la règle commune : les exceptions et les dates ponctuelles restent."""
     database.delete(owned_general_reminder(database, reminder_id, user.id))
@@ -225,7 +226,8 @@ def configure_all_reminders(
     payload: AutomaticReminderInput,
     database: Database,
     csrf: CsrfSession,
-    user: AcceptedUser,
+    user: DemoWriter,
+    settings: AuthSettings,
 ) -> GeneralReminderResult:
     """Créer le réglage commun et refuser un doublon sans modifier la règle présente."""
     validate_care_type(database, payload.care_type_id)
@@ -255,6 +257,7 @@ def configure_all_reminders(
             "Un rappel automatique général existe déjà pour ce type de soin. "
             "Ouvrez les réglages généraux des rappels pour le modifier.",
         )
+    ensure_demo_capacity(database, settings, user.id, "reminders")
     now = now_utc()
     rule = GeneralCareReminder(
         owner_id=user.id, created_at=now, updated_at=now, **payload.model_dump()
@@ -270,7 +273,7 @@ def update_general_reminder(
     payload: AutomaticReminderInput,
     database: Database,
     csrf: CsrfSession,
-    user: AcceptedUser,
+    user: DemoWriter,
 ) -> GeneralReminderResult:
     """Modifier explicitement la durée d'une règle autorisée sans en créer une autre."""
     database.scalar(select(User.id).where(User.id == user.id).with_for_update())
@@ -330,7 +333,8 @@ def create_reminder(
     response: Response,
     database: Database,
     csrf: CsrfSession,
-    user: AcceptedUser,
+    user: DemoWriter,
+    settings: AuthSettings,
 ) -> ReminderView:
     """Enregistrer les paramètres, même sans premier soin, sans intervention fictive."""
     owned_horse(database, horse_id, user.id)
@@ -350,6 +354,7 @@ def create_reminder(
         horse_id=horse_id, created_at=now, updated_at=now, **payload.model_dump()
     )
     check_automatic_conflict(database, reminder)
+    ensure_demo_capacity(database, settings, user.id, "reminders")
     database.add(reminder)
     commit_reminder(database)
     database.refresh(reminder)
@@ -373,7 +378,7 @@ def update_reminder(
     payload: ReminderInput,
     database: Database,
     csrf: CsrfSession,
-    user: AcceptedUser,
+    user: DemoWriter,
 ) -> ReminderView:
     """Modifier le mode, le type et la fréquence en gardant l'identité et le cheval du rappel."""
     reminder = owned_reminder(database, horse_id, reminder_id, user.id)
@@ -393,7 +398,7 @@ def delete_reminder(
     reminder_id: UUID,
     database: Database,
     csrf: CsrfSession,
-    user: AcceptedUser,
+    user: DemoWriter,
 ) -> Response:
     """Désactiver un rappel sans toucher aux soins réalisés ni au cheval."""
     database.delete(owned_reminder(database, horse_id, reminder_id, user.id))

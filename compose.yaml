@@ -97,6 +97,13 @@ services:
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
       # L'activation explicite est réservée à une base locale dédiée aux données fictives.
       DEMO_MODE: ${DEMO_MODE:-false}
+      # Partager les mêmes plafonds configurables entre les essais locaux et Railway.
+      DEMO_MAX_HORSES: ${DEMO_MAX_HORSES:-15}
+      DEMO_MAX_CARE_EVENTS: ${DEMO_MAX_CARE_EVENTS:-200}
+      DEMO_MAX_REMINDERS: ${DEMO_MAX_REMINDERS:-100}
+      DEMO_MAX_PHOTO_BYTES: ${DEMO_MAX_PHOTO_BYTES:-20971520}
+      DEMO_WRITE_LIMIT: ${DEMO_WRITE_LIMIT:-30}
+      DEMO_WRITE_WINDOW_SECONDS: ${DEMO_WRITE_WINDOW_SECONDS:-60}
       # Durées en secondes : une activité privée renouvelle l'inactivité mais ne
       # repousse jamais le maximum fixé à la création. Le choix « Rester connecté »
       # utilise ses propres limites et autorise seul un Max-Age dans le cookie.

@@ -55,6 +55,14 @@ class Settings(BaseSettings):
     auth_cookie_secure: bool = False
     # La démo n'utilise que sa base dédiée et interdit les parcours de compte/email.
     demo_mode: bool = False
+    # Les plafonds incluent le carnet initial (3 chevaux, 40 soins et 7 règles).
+    # Seul DEMO_MODE active ces contrôles ; le volume porte sur les photos stockées.
+    demo_max_horses: int = Field(default=15, ge=3)
+    demo_max_care_events: int = Field(default=200, ge=40)
+    demo_max_reminders: int = Field(default=100, ge=7)
+    demo_max_photo_bytes: int = Field(default=20 * 1024 * 1024, gt=0)
+    demo_write_limit: int = Field(default=30, gt=0)
+    demo_write_window_seconds: int = Field(default=60, ge=1, le=3600)
     # Le relais web authentifie ses en-têtes d'adresse cliente avec ce secret privé.
     # Uvicorn ignore les X-Forwarded-* fournis directement par un client.
     trusted_proxy_secret: SecretStr | None = Field(default=None, min_length=32)

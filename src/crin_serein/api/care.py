@@ -11,7 +11,7 @@ from uuid import UUID
 from fastapi import APIRouter, Query, Response
 from sqlalchemy import func, select
 
-from crin_serein.auth.dependencies import AcceptedUser, CsrfSession, Database
+from crin_serein.auth.dependencies import AcceptedUser, AuthSettings, CsrfSession, Database
 from crin_serein.auth.schemas import ErrorView
 from crin_serein.auth.security import now_utc
 from crin_serein.care.expenses import care_expenses
@@ -29,11 +29,12 @@ from crin_serein.care.services import (
     owned_care,
     validate_care_type,
 )
+from crin_serein.demo.limits import DemoWriter, ensure_demo_capacity
 from crin_serein.horses.services import owned_horse
 
 router = APIRouter(
     tags=["Soins"],
-    responses={status: {"model": ErrorView} for status in (401, 403, 404, 415, 422, 503)},
+    responses={status: {"model": ErrorView} for status in (401, 403, 404, 409, 415, 422, 429, 503)},
 )
 
 
@@ -97,11 +98,13 @@ def create_care_event(
     response: Response,
     database: Database,
     csrf: CsrfSession,
-    user: AcceptedUser,
+    user: DemoWriter,
+    settings: AuthSettings,
 ) -> CareView:
     """Rattacher le soin au cheval de l'URL et confirmer sa création après le commit."""
     owned_horse(database, horse_id, user.id)
     validate_care_type(database, payload.care_type_id, payload.end_date)
+    ensure_demo_capacity(database, settings, user.id, "care")
     now = now_utc()
     care = CareEvent(horse_id=horse_id, created_at=now, updated_at=now, **payload.model_dump())
     database.add(care)
@@ -126,7 +129,7 @@ def update_care_event(
     payload: CareInput,
     database: Database,
     csrf: CsrfSession,
-    user: AcceptedUser,
+    user: DemoWriter,
 ) -> CareView:
     """Remplacer les sept champs sans transférer le soin ni modifier sa date de création."""
     care = owned_care(database, horse_id, care_id, user.id)
@@ -141,7 +144,7 @@ def update_care_event(
 
 @router.delete("/horses/{horse_id}/care-events/{care_id}", status_code=204)
 def delete_care_event(
-    horse_id: UUID, care_id: UUID, database: Database, csrf: CsrfSession, user: AcceptedUser
+    horse_id: UUID, care_id: UUID, database: Database, csrf: CsrfSession, user: DemoWriter
 ) -> None:
     """Retirer uniquement le soin autorisé et attendre le commit avant le 204 sans corps."""
     care = owned_care(database, horse_id, care_id, user.id)

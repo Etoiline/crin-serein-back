@@ -42,6 +42,16 @@ def test_generated_secrets_are_distinct_and_certificate_matches_private_host(
     assert api["POSTGRES_PASSWORD"] == "${{Postgres.POSTGRES_APP_PASSWORD}}"
     assert api["POSTGRES_DB"] == "${{Postgres.POSTGRES_DB}}"
     assert api["ACCOUNT_JOBS_ENABLED"] == "false"
+    # Les fichiers de déploiement proposent les mêmes plafonds que l'API par défaut.
+    for name in (
+        "demo_max_horses",
+        "demo_max_care_events",
+        "demo_max_reminders",
+        "demo_max_photo_bytes",
+        "demo_write_limit",
+        "demo_write_window_seconds",
+    ):
+        assert api[name.upper()] == str(Settings.model_fields[name].default)
     decoded = {
         "POSTGRES_CA_CERT_B64": base64.b64encode(
             (directory / "postgres_ca.crt").read_bytes()

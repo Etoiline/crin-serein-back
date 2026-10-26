@@ -8,6 +8,8 @@ exercées séparément dans les tests marqués postgres.
 
 from collections.abc import Iterator
 from pathlib import Path
+from sqlite3 import Connection
+from typing import cast
 
 import pytest
 from fastapi import FastAPI
@@ -18,6 +20,7 @@ from sqlalchemy.pool import StaticPool
 
 from crin_serein.auth import models  # noqa: F401
 from crin_serein.core.config import Settings
+from crin_serein.core.search import normalize_search_text
 from crin_serein.db.base import Base
 from crin_serein.main import create_app
 from tests.auth_support import Mailbox
@@ -63,6 +66,11 @@ def database_engine() -> Iterator[Engine]:
     )
     # Les tests HTTP exercent les vrais modèles sur une base entièrement éphémère.
     Base.metadata.create_all(engine)
+    # SQLite reçoit le même pliage Unicode que les fonctions natives PostgreSQL.
+    with engine.connect() as connection:
+        cast(Connection, connection.connection.driver_connection).create_function(
+            "crin_search_text", 1, normalize_search_text, deterministic=True
+        )
     try:
         yield engine
     finally:

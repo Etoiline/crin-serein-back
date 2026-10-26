@@ -5,16 +5,17 @@ mutations vérifient CSRF avant de prolonger la session. Toutes les recherches
 incluent owner_id : une URL connue ne donne jamais accès à un autre carnet.
 """
 
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Response
-from sqlalchemy import func, select
+from fastapi import APIRouter, Query, Response
 
 from crin_serein.auth.dependencies import AcceptedUser, CsrfSession, Database
 from crin_serein.auth.schemas import ErrorView
 from crin_serein.auth.security import now_utc
+from crin_serein.horses.listing import HorseSexFilter, horse_options, horse_page
 from crin_serein.horses.models import Horse
-from crin_serein.horses.schemas import HorseInput, HorseView
+from crin_serein.horses.schemas import HorseInput, HorseListView, HorseOptionView, HorseView
 from crin_serein.horses.services import owned_horse
 
 router = APIRouter(
@@ -24,13 +25,23 @@ router = APIRouter(
 )
 
 
-@router.get("", response_model=list[HorseView])
-def list_horses(database: Database, user: AcceptedUser) -> list[HorseView]:
-    """Lister le carnet du responsable par nom puis UUID pour départager les homonymes."""
-    horses = database.scalars(
-        select(Horse).where(Horse.owner_id == user.id).order_by(func.lower(Horse.name), Horse.id)
-    )
-    return [HorseView.model_validate(horse) for horse in horses]
+@router.get("", response_model=HorseListView)
+def list_horses(
+    database: Database,
+    user: AcceptedUser,
+    q: Annotated[str, Query(max_length=200, pattern=r"^[^\x00]*$")] = "",
+    sex: HorseSexFilter | None = None,
+    offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+) -> HorseListView:
+    """Paginer le carnet autorisé par nom puis UUID, après tous les filtres."""
+    return horse_page(database, user.id, q, sex, offset, limit)
+
+
+@router.get("/options", response_model=list[HorseOptionView])
+def list_horse_options(database: Database, user: AcceptedUser) -> list[HorseOptionView]:
+    """Conserver tous les choix des soins, rappels et dépenses dans une lecture légère."""
+    return horse_options(database, user.id)
 
 
 @router.post("", response_model=HorseView, status_code=201)

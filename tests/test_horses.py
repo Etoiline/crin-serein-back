@@ -52,7 +52,7 @@ def test_delete_removes_only_the_owned_horse(
     result = delete_horse(horse_client, first["id"])
     assert result.status_code == 204 and result.content == b""
     assert result.headers["Cache-Control"] == "no-store"
-    assert horse_client.get("/horses").json() == [second]
+    assert horse_client.get("/horses").json()["items"] == [second]
     assert horse_client.get(f"/horses/{first['id']}").status_code == 404
     assert delete_horse(horse_client, first["id"]).status_code == 404
     assert horse_client.get("/auth/me").status_code == 200
@@ -84,7 +84,7 @@ def test_failed_delete_commit_keeps_the_horse(
 
 def test_complete_horse_journey(horse_client: TestClient, database_engine: Engine) -> None:
     """Ajouter, relire, modifier et effacer les champs facultatifs après confirmation."""
-    assert horse_client.get("/horses").json() == []
+    assert horse_client.get("/horses").json()["items"] == []
     result = post(
         horse_client,
         "/horses",
@@ -104,14 +104,14 @@ def test_complete_horse_journey(horse_client: TestClient, database_engine: Engin
     assert horse["notes"] == "Premier paragraphe.\nSecond paragraphe."
     assert "owner_id" not in horse
     assert horse_client.get(f"/horses/{horse_id}").json() == horse
-    assert horse_client.get("/horses").json() == [horse]
+    assert horse_client.get("/horses").json()["items"] == [horse]
     updated = put(horse_client, horse_id, {"name": "Serein du pré", "birth_year": 2015}).json()
     assert updated["birth_date"] is None and updated["birth_year"] == 2015
     assert updated["breed"] is updated["sex"] is updated["notes"] is None
     assert updated["created_at"] == horse["created_at"]
     assert updated["updated_at"] >= horse["updated_at"]
     assert horse_client.get(f"/horses/{horse_id}").json() == updated
-    assert horse_client.get("/horses").json() == [updated]
+    assert horse_client.get("/horses").json()["items"] == [updated]
     with Session(database_engine) as database:
         saved = database.scalar(select(Horse).where(Horse.name == "Serein du pré"))
         owner = database.scalar(select(User).where(User.email == "laura@example.com"))
@@ -128,7 +128,7 @@ def test_names_can_repeat_and_empty_fields_become_null(horse_client: TestClient)
     second = post(horse_client, "/horses", {"name": "Serein"}).json()
     assert first["id"] != second["id"]
     assert first["breed"] is first["notes"] is None
-    assert len(horse_client.get("/horses").json()) == 2
+    assert len(horse_client.get("/horses").json()["items"]) == 2
 
 
 @pytest.mark.parametrize(
@@ -162,7 +162,7 @@ def test_invalid_horse_never_persists(horse_client: TestClient, payload: dict[st
     assert response.json()["error"]["code"] == "validation_error"
     assert "Serein" not in response.text and "privé" not in response.text
     assert response.headers["Cache-Control"] == "no-store"
-    assert horse_client.get("/horses").json() == []
+    assert horse_client.get("/horses").json()["items"] == []
 
 
 def test_another_account_cannot_read_modify_delete_or_claim_horse(
@@ -173,7 +173,7 @@ def test_another_account_cannot_read_modify_delete_or_claim_horse(
     with TestClient(horse_client.app, headers={"Origin": settings.public_web_url}) as other:
         register_verified(other, mailbox, "autre@example.com")
         assert login(other, "autre@example.com").status_code == 200
-        assert other.get("/horses").json() == []
+        assert other.get("/horses").json()["items"] == []
         missing = other.get(f"/horses/{uuid4()}")
         forbidden = other.get(f"/horses/{horse['id']}")
         assert forbidden.status_code == missing.status_code == 404
@@ -221,7 +221,7 @@ def test_mutations_require_current_csrf_and_json(horse_client: TestClient) -> No
             ).status_code
             == 415
         )
-    assert horse_client.get("/horses").json() == [horse]
+    assert horse_client.get("/horses").json()["items"] == [horse]
 
 
 def test_absent_expired_and_revoked_sessions_are_rejected(
@@ -271,4 +271,4 @@ def test_failed_commit_does_not_confirm_or_persist(
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "service_unavailable"
     assert "SQL privé" not in response.text
-    assert horse_client.get("/horses").json() == []
+    assert horse_client.get("/horses").json()["items"] == []

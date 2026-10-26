@@ -23,6 +23,7 @@ from crin_serein.db.session import create_database_engine
 from crin_serein.horses.models import Horse
 from crin_serein.main import create_app
 from tests.auth_support import Mailbox, csrf_headers, login, post, register_verified
+from tests.test_horse_pagination import populate_horses
 
 pytestmark = [
     pytest.mark.postgres,
@@ -46,6 +47,47 @@ def horse_pg_engine() -> Iterator[Engine]:
         yield engine
     finally:
         engine.dispose()
+
+
+def test_postgres_horse_pagination_and_search(horse_pg_engine: Engine) -> None:
+    """Exercer Unicode, filtres et découpage SQL avec le rôle réel et un compte isolé."""
+    label = uuid4().hex
+    email = f"horse-pages-{label}@example.com"
+    settings = Settings(_env_file=None)
+    mailbox = Mailbox()
+    with TestClient(
+        create_app(settings, horse_pg_engine, mailbox),
+        client=(label, 50000),
+        headers={"Origin": settings.public_web_url},
+    ) as client:
+        try:
+            register_verified(client, mailbox, email)
+            assert login(client, email).status_code == 200
+            owner_id = UUID(client.get("/auth/me").json()["user"]["id"])
+            with Session(horse_pg_engine) as database:
+                identifiers = populate_horses(database, owner_id)
+            pages = [
+                client.get("/horses", params={"offset": offset}).json() for offset in (0, 25, 50)
+            ]
+            assert [len(page["items"]) for page in pages] == [25, 25, 5]
+            assert [item["id"] for page in pages for item in page["items"]] == identifiers
+            assert all(page["total"] == page["all_total"] == 55 for page in pages)
+            for query in ("ECLAIR français CŒUR", "%", "_", "/"):
+                filtered = client.get(
+                    "/horses", params={"q": query, "sex": "gelding", "offset": 25}
+                ).json()
+                assert filtered["total"] == 30 and filtered["all_total"] == 55
+                assert len(filtered["items"]) == 5
+            assert client.get("/horses", params={"sex": "unknown"}).json()["total"] == 1
+            options = client.get("/horses/options").json()
+            assert [item["id"] for item in options] == identifiers
+            assert all(set(item) == {"id", "name"} for item in options)
+        finally:
+            with Session(horse_pg_engine) as database:
+                owners = select(User.id).where(User.email == email)
+                database.execute(delete(Horse).where(Horse.owner_id.in_(owners)))
+                database.execute(delete(User).where(User.email == email))
+                database.commit()
 
 
 def test_postgres_journey_isolation_and_constraints(horse_pg_engine: Engine) -> None:
@@ -72,7 +114,7 @@ def test_postgres_journey_isolation_and_constraints(horse_pg_engine: Engine) -> 
                 headers=csrf_headers(client),
             )
             assert updated.status_code == 200
-            assert client.get("/horses").json() == [updated.json()]
+            assert client.get("/horses").json()["items"] == [updated.json()]
             with Session(horse_pg_engine) as database:
                 saved = database.get(Horse, UUID(horse_id))
                 assert saved is not None and saved.owner_id == owner_id and saved.birth_year is None
@@ -108,7 +150,7 @@ def test_postgres_journey_isolation_and_constraints(horse_pg_engine: Engine) -> 
             assert post(client, "/auth/logout", {}).status_code == 204
             register_verified(client, mailbox, emails[1])
             assert login(client, emails[1]).status_code == 200
-            assert client.get("/horses").json() == []
+            assert client.get("/horses").json()["items"] == []
             assert client.get(f"/horses/{horse_id}").status_code == 404
             assert (
                 client.put(
@@ -131,7 +173,7 @@ def test_postgres_journey_isolation_and_constraints(horse_pg_engine: Engine) -> 
                 headers={**csrf_headers(client), "Content-Type": "application/json"},
             )
             assert deleted.status_code == 204 and deleted.content == b""
-            assert client.get("/horses").json() == []
+            assert client.get("/horses").json()["items"] == []
             assert client.get(f"/horses/{horse_id}").status_code == 404
             with Session(horse_pg_engine) as database:
                 assert database.get(Horse, UUID(horse_id)) is None

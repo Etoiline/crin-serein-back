@@ -112,3 +112,20 @@ class HorseView(BaseModel):
     notes: str | None
     created_at: datetime
     updated_at: datetime
+
+
+class HorseListView(BaseModel):
+    """Distinguer le total filtré du carnet complet et borner les fiches chargées."""
+
+    items: list[HorseView]
+    total: int
+    all_total: int
+    offset: int
+    limit: int
+
+
+class HorseOptionView(BaseModel):
+    """Fournir les noms de tout le carnet aux sélecteurs sans exposer les notes."""
+
+    id: UUID
+    name: str

@@ -57,6 +57,15 @@ la suppression définitive par un `204` sans corps après le commit.
 `0005_horses` ajoute sa table sans modifier les comptes et sessions. Le [guide de test](../crin-serein-doc/guides/tester-chevaux.md)
 décrit les essais sur PostgreSQL et le navigateur réels.
 
+La pagination des chevaux, demandée le 25 octobre 2026, est validée le 26 octobre 2026.
+`GET /horses` renvoie `{ items, total, all_total, offset, limit }`, avec 25 fiches
+par défaut et 100 au maximum. La recherche `q` dans nom, race et notes et le
+filtre `sex` précèdent les compteurs et la limite SQL. Les accents et ligatures
+sont normalisés comme dans les soins ; `unknown` sélectionne les sexes absents.
+`GET /horses/options` lit seulement les identifiants et noms de tout le carnet
+pour les sélecteurs, sans charger les notes ni les dates. Toutes ces lectures
+restent limitées au compte connecté ; aucune migration n'est nécessaire.
+
 Les [champs et règles des soins](../crin-serein-doc/soins.md) sont confirmés le
 11 octobre 2026. L'étape 4 prépare les modèles `CareType` et `CareEvent` ainsi que
 `0006_care_events` : huit types prédéfinis, historique vide, contraintes et index.

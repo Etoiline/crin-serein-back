@@ -232,7 +232,18 @@ def create_app(
                     "month",
                 }
             elif request.url.path.startswith("/horses"):
-                allowed = {"name", "birth_date", "birth_year", "sex", "breed", "notes", "horse_id"}
+                allowed = {
+                    "name",
+                    "birth_date",
+                    "birth_year",
+                    "sex",
+                    "breed",
+                    "notes",
+                    "horse_id",
+                    "q",
+                    "offset",
+                    "limit",
+                }
             fields = sorted(
                 {
                     str(item["loc"][-1])

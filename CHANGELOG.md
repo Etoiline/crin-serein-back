@@ -1,5 +1,6 @@
 # Changelog
 
+- Paginate owner-scoped horses with SQL search and sex filters and add complete lightweight selector options.
 - Add year and month filters to care histories before counting and pagination for expense navigation.
 - Paginate effective reminders with date filters and add bounded monthly calendar summaries with complete counts.
 - Paginate owner-scoped care histories with filtered totals and add exact monthly expense aggregates.

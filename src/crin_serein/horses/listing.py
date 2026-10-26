@@ -1,0 +1,61 @@
+"""Filtrer et paginer les fiches du responsable avant leur chargement en mémoire."""
+
+from typing import Literal
+from uuid import UUID
+
+from sqlalchemy import and_, func, or_, select, true
+from sqlalchemy.orm import Session
+
+from crin_serein.core.search import SearchText, normalize_search_text
+from crin_serein.horses.models import Horse
+from crin_serein.horses.schemas import HorseListView, HorseOptionView, HorseView
+
+HorseSexFilter = Literal["mare", "gelding", "stallion", "unknown"]
+
+
+def horse_page(
+    database: Session,
+    owner_id: UUID,
+    search: str,
+    sex: HorseSexFilter | None,
+    offset: int,
+    limit: int,
+) -> HorseListView:
+    """Appliquer propriété, recherche et sexe avant les deux compteurs et la limite SQL."""
+    statement = select(Horse).where(Horse.owner_id == owner_id)
+    all_total = database.scalar(select(func.count()).select_from(statement.subquery())) or 0
+    if sex is not None:
+        statement = statement.where(Horse.sex.is_(None) if sex == "unknown" else Horse.sex == sex)
+    words = dict.fromkeys(normalize_search_text(search).split())
+    fields = [SearchText(Horse.name), SearchText(Horse.breed), SearchText(Horse.notes)]
+    statement = statement.where(
+        and_(
+            true(),
+            *(or_(*(field.contains(word, autoescape=True) for field in fields)) for word in words),
+        )
+    )
+    total = (
+        database.scalar(select(func.count()).select_from(statement.subquery()))
+        if sex or words
+        else all_total
+    )
+    rows = database.scalars(
+        statement.order_by(func.lower(Horse.name), Horse.id).offset(offset).limit(limit)
+    )
+    return HorseListView(
+        items=[HorseView.model_validate(horse) for horse in rows],
+        total=total or 0,
+        all_total=all_total,
+        offset=offset,
+        limit=limit,
+    )
+
+
+def horse_options(database: Session, owner_id: UUID) -> list[HorseOptionView]:
+    """Lire uniquement identifiant et nom ; aucun filtre d'une page ne réduit les choix."""
+    rows = database.execute(
+        select(Horse.id, Horse.name)
+        .where(Horse.owner_id == owner_id)
+        .order_by(func.lower(Horse.name), Horse.id)
+    )
+    return [HorseOptionView(id=identifier, name=name) for identifier, name in rows]

@@ -7,8 +7,7 @@ Les erreurs contrôlent aussi l'absence d'écriture et de données privées expo
 
 from datetime import date, timedelta
 from decimal import Decimal
-from sqlite3 import Connection
-from typing import Any, cast
+from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import pytest
@@ -20,7 +19,6 @@ from sqlalchemy.orm import Session
 from crin_serein.auth.models import AuthSession
 from crin_serein.auth.security import now_utc
 from crin_serein.care.models import CareEvent, CareType
-from crin_serein.care.search import normalize_care_text
 from crin_serein.core.config import Settings
 from tests.auth_support import Mailbox, csrf_headers, login, post, register_verified
 
@@ -28,12 +26,6 @@ from tests.auth_support import Mailbox, csrf_headers, login, post, register_veri
 @pytest.fixture
 def care_types(database_engine: Engine) -> dict[str, str]:
     """Préparer les huit références fictives ; le serveur de production utilise Alembic."""
-    # SQLite ne possède pas le pliage Unicode de PostgreSQL. Sa fonction locale
-    # garde les tests HTTP représentatifs ; la pile PostgreSQL teste le SQL réel.
-    with database_engine.connect() as connection:
-        cast(Connection, connection.connection.driver_connection).create_function(
-            "crin_care_text", 1, normalize_care_text, deterministic=True
-        )
     catalog = {
         "marechal": "Maréchal",
         "vaccin": "Vaccin",

@@ -1,5 +1,7 @@
 # Changelog
 
+## 0.4.0 - 2026-10-26
+
 - Add validated private horse photos saved atomically with profiles and served without loading image bytes in lists.
 - Fix PostgreSQL storage for the stallion sex code and cover creation, filtering, and updates with integration tests.
 - Paginate owner-scoped horses with SQL search and sex filters and add complete lightweight selector options.

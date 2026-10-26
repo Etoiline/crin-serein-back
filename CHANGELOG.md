@@ -1,5 +1,8 @@
 # Changelog
 
+- Add password-confirmed JSON/CSV account exports and delayed deletion with access revocation, email reminders, support cancellation, and erasure registry tools.
+- Prepare an isolated Railway demo with verified PostgreSQL TLS, restricted accounts, daily data resets, and authenticated web proxying.
+
 ## 0.4.0 - 2026-10-26
 
 - Add validated private horse photos saved atomically with profiles and served without loading image bytes in lists.

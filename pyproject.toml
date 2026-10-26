@@ -29,6 +29,8 @@ uvicorn = { version = "==0.54.0", extras = ["standard"] }
 # par le lien de confirmation. Les versions exactes sont enregistrées dans le verrou.
 argon2-cffi = "==25.1.0"
 email-validator = "==2.3.0"
+# Garantir les dates françaises des emails aussi dans les images Linux sans base IANA système.
+tzdata = "==2026.5"
 # Décoder et réencoder les photos privées sans conserver leurs métadonnées.
 pillow = "==13.0.0"
 

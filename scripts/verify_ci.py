@@ -104,7 +104,17 @@ def main() -> int:
         key: value
         for key, value in os.environ.items()
         if not key.startswith(
-            ("COMPOSE_", "POSTGRES_", "API_", "APP_", "AUTH_", "SMTP_", "EMAIL_", "MAIL_")
+            (
+                "COMPOSE_",
+                "POSTGRES_",
+                "API_",
+                "APP_",
+                "AUTH_",
+                "SMTP_",
+                "EMAIL_",
+                "MAIL_",
+                "ACCOUNT_",
+            )
         )
         and key
         not in {

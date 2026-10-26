@@ -8,11 +8,13 @@ sans créer ni supprimer les tables ou les données.
 """
 
 import asyncio
+import ipaddress
+import secrets
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import Engine
@@ -21,6 +23,7 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.base import RequestResponseEndpoint
 
 from crin_serein import __version__
+from crin_serein.api.account_data import router as account_data_router
 from crin_serein.api.account_security import router as account_security_router
 from crin_serein.api.admin import router as admin_router
 from crin_serein.api.auth import router as auth_router
@@ -29,9 +32,12 @@ from crin_serein.api.health import router as health_router
 from crin_serein.api.horses import router as horses_router
 from crin_serein.api.reminders import router as reminders_router
 from crin_serein.api.terms import router as terms_router
+from crin_serein.auth.deletion import deletion_loop
 from crin_serein.auth.emails import EmailSender, SmtpEmailSender
 from crin_serein.core.config import Settings, get_settings
 from crin_serein.db.session import create_database_engine
+from crin_serein.demo.access import require_demo_access
+from crin_serein.demo.seed import demo_loop, seed_demo
 
 
 def is_private_path(path: str) -> bool:
@@ -88,9 +94,37 @@ def create_app(
         dispose ferme les connexions du moteur ; les données persistantes et le
         volume PostgreSQL ne sont pas concernés par ce nettoyage.
         """
+        stopped = asyncio.Event()
+        # La restauration initiale échoue avant d'ouvrir HTTP si cette base contient
+        # de vrais comptes. Les visites du même jour conservent leurs essais.
+        if configuration.demo_mode:
+            await asyncio.to_thread(seed_demo, database_engine, configuration)
+        demo_worker = (
+            asyncio.create_task(demo_loop(database_engine, configuration, stopped))
+            if configuration.demo_mode
+            else None
+        )
+        # Un transport injecté est réservé aux tests déterministes, qui exercent
+        # explicitement le traitement et son horloge sans tâche concurrente cachée.
+        worker = (
+            asyncio.create_task(
+                deletion_loop(
+                    database_engine, configuration, application.state.email_sender, stopped
+                )
+            )
+            if configuration.account_jobs_enabled
+            and email_sender is None
+            and configuration.email_mode != "disabled"
+            else None
+        )
         try:
             yield
         finally:
+            stopped.set()
+            if worker is not None:
+                await worker
+            if demo_worker is not None:
+                await demo_worker
             database_engine.dispose()
 
     application = FastAPI(
@@ -101,6 +135,7 @@ def create_app(
         ),
         version=__version__,
         lifespan=lifespan,
+        dependencies=[Depends(require_demo_access)],
     )
     application.state.database_engine = database_engine
     application.state.settings = configuration
@@ -122,6 +157,27 @@ def create_app(
         temps de réponse strictement identique dans tous les cas.
         """
         started = time.monotonic()
+        if configuration.trusted_proxy_secret is not None and request.url.path not in {
+            "/health",
+            "/health/ready",
+        }:
+            # Le web écrase ces deux en-têtes ; une connexion directe ne peut donc
+            # pas fabriquer son IP en envoyant simplement X-Forwarded-For.
+            supplied = request.headers.get("x-crin-proxy", "")
+            expected = configuration.trusted_proxy_secret.get_secret_value()
+            address = request.headers.get("x-crin-client-ip", "")
+            valid_proxy = supplied.isascii() and secrets.compare_digest(supplied, expected)
+            try:
+                client_ip = ipaddress.ip_address(address).compressed if valid_proxy else None
+            except ValueError:
+                client_ip = None
+            if client_ip is None:
+                return JSONResponse(
+                    status_code=403,
+                    content={"error": {"code": "proxy_required", "message": "Relais web requis."}},
+                    headers={"Cache-Control": "no-store"},
+                )
+            request.scope["client"] = (client_ip, 0)
         response = await call_next(request)
         if is_private_path(request.url.path):
             response.headers["Cache-Control"] = "no-store"
@@ -295,6 +351,7 @@ def create_app(
 
     application.include_router(auth_router)
     application.include_router(account_security_router)
+    application.include_router(account_data_router)
     application.include_router(admin_router)
     application.include_router(terms_router)
     application.include_router(horses_router)

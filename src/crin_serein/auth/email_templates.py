@@ -54,6 +54,8 @@ class EmailContent:
     notice: str
     action: EmailAction | None = None
     expires_in: str | None = None
+    # Les demandes de fermeture peuvent recevoir leur réponse au support suivi.
+    reply_to: str | None = None
 
 
 @dataclass(frozen=True, repr=False)

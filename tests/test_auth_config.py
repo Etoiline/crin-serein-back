@@ -67,6 +67,7 @@ def test_production_smtp_uses_verified_tls(settings: Settings) -> None:
         smtp_port=587,
         smtp_username="test",
         smtp_password=SecretStr("test-only-secret"),
+        account_support_email="support@crin-serein.fr",
     )
     configuration = Settings(_env_file=None, **values)
     assert configuration.auth_cookie_name.startswith("__Host-")

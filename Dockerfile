@@ -28,6 +28,7 @@ RUN groupadd --gid 10001 app \
     && chown -R app:app /app
 
 USER app
+
 EXPOSE 8000
 
 # Le service migrations applique le schéma avant le démarrage ; l'API garde son compte limité.
@@ -41,3 +42,7 @@ RUN poetry install --with dev --no-root --no-ansi \
     && chown -R app:app /app
 COPY --chown=app:app tests ./tests
 USER app
+
+# Railway sélectionne cette dernière étape ; Compose conserve ses cibles explicites.
+FROM runtime AS production
+CMD ["python", "scripts/railway.py", "serve"]

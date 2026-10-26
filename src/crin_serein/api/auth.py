@@ -47,6 +47,7 @@ from crin_serein.auth.services import (
     rate_allowed,
     revoke_account_access,
 )
+from crin_serein.demo.access import DEMO_EMAIL
 from crin_serein.terms.schemas import RegistrationConfirmationInput
 from crin_serein.terms.services import record_acceptance
 
@@ -339,7 +340,9 @@ def login(
     """
     now = now_utc()
     limit_ip(request, "login", 30, 900, now)
-    if not rate_allowed(
+    # Le compte démo est partagé : son quota email ne doit pas bloquer tous les
+    # visiteurs après dix essais. Le quota par adresse IP reste toujours actif.
+    if not settings.demo_mode and not rate_allowed(
         request.app.state.database_engine, "login:email", payload.email, 10, 900, now
     ):
         raise auth_error(429, "rate_limited", "Trop de tentatives. Réessayez plus tard.", 900)
@@ -359,6 +362,7 @@ def login(
     valid = verify_password(payload.password.get_secret_value(), encoded)
     if (
         not valid
+        or (settings.demo_mode and payload.email != DEMO_EMAIL)
         or user is None
         or not user.is_active
         or user.email_verified_at is None

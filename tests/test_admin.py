@@ -102,6 +102,9 @@ def test_admin_sees_paginated_accounts_without_secrets(
         "is_active",
         "email_verified_at",
         "created_at",
+        "deletion_requested_at",
+        "deletion_scheduled_at",
+        "deletion_reminder_sent_at",
     }
     second = admin_client.get("/admin/users?limit=2&offset=2").json()
     assert len(second["items"]) == 1 and second["items"][0]["role"] == "admin"

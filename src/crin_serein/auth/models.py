@@ -35,6 +35,15 @@ class User(Base):
             "email_verified_at IS NULL OR password_hash IS NOT NULL",
             name="ck_users_verified_password",
         ),
+        CheckConstraint(
+            "(deletion_requested_at IS NULL AND deletion_scheduled_at IS NULL "
+            "AND deletion_notice_sent_at IS NULL AND deletion_reminder_sent_at IS NULL "
+            "AND deletion_retry_at IS NULL) OR "
+            "(deletion_requested_at IS NOT NULL AND deletion_scheduled_at IS NOT NULL "
+            "AND deletion_scheduled_at > deletion_requested_at AND is_active = false)",
+            name="ck_users_deletion_state",
+        ),
+        Index("ix_users_deletion_scheduled_at", "deletion_scheduled_at"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
@@ -53,6 +62,29 @@ class User(Base):
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # La suppression différée ferme l'accès immédiatement. Les accusés de remise
+    # restent en base pour reprendre les notifications après un redémarrage.
+    deletion_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deletion_scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deletion_notice_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deletion_reminder_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deletion_retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AccountErasure(Base):
+    """Garder une référence minimale pour réappliquer les effacements après restauration.
+
+    Aucune FK ne rattache cette trace au compte effacé. L'UUID reste une donnée
+    pseudonymisée ; elle expire avec la fenêtre de rotation des sauvegardes.
+    Une copie indépendante doit être exportée par l'exploitation avant restauration.
+    """
+
+    __tablename__ = "account_erasures"
+    user_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    erased_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
 
 
 class AuthSession(Base):

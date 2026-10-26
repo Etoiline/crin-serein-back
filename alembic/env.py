@@ -17,6 +17,7 @@ from crin_serein.care import models as care_models  # noqa: F401
 from crin_serein.core.config import get_settings
 from crin_serein.db.base import Base
 from crin_serein.db.session import create_database_engine
+from crin_serein.demo import models as demo_models  # noqa: F401
 from crin_serein.horses import models as horse_models  # noqa: F401
 from crin_serein.reminders import models as reminder_models  # noqa: F401
 from crin_serein.terms import models as terms_models  # noqa: F401

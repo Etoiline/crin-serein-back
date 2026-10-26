@@ -31,6 +31,9 @@ class AdminUserView(BaseModel):
     is_active: bool
     email_verified_at: datetime | None
     created_at: datetime
+    deletion_requested_at: datetime | None
+    deletion_scheduled_at: datetime | None
+    deletion_reminder_sent_at: datetime | None
 
 
 class UserListView(BaseModel):

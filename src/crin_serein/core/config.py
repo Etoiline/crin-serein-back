@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Literal, Self
 from urllib.parse import urlsplit
 
+from email_validator import EmailNotValidError, validate_email
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
@@ -52,6 +53,11 @@ class Settings(BaseSettings):
     public_web_url: str = "http://127.0.0.1:5174"
     allowed_web_origins: list[str] = ["http://127.0.0.1:5174", "http://localhost:5174"]
     auth_cookie_secure: bool = False
+    # La démo n'utilise que sa base dédiée et interdit les parcours de compte/email.
+    demo_mode: bool = False
+    # Le relais web authentifie ses en-têtes d'adresse cliente avec ce secret privé.
+    # Uvicorn ignore les X-Forwarded-* fournis directement par un client.
+    trusted_proxy_secret: SecretStr | None = Field(default=None, min_length=32)
     # Les durées sont en secondes : session ordinaire 1 h / 12 h ; option persistante
     # 7 jours / 30 jours. La base conserve les deux limites à la création de session.
     auth_idle_seconds: int = Field(default=3600, gt=0)
@@ -78,6 +84,11 @@ class Settings(BaseSettings):
     smtp_password: SecretStr | None = None
     smtp_password_file: Path | None = None
     email_from: str = "Crin Serein <noreply@crin-serein.test>"
+    # Le support reçoit les annulations par email ; une adresse fictive est réservée
+    # au développement. La production doit déclarer un contact réellement suivi.
+    account_support_email: str = "support@crin-serein.test"
+    account_jobs_enabled: bool = True
+    account_jobs_interval_seconds: int = Field(default=60, ge=1, le=3600)
 
     @model_validator(mode="after")
     def validate_authentication(self) -> Self:
@@ -89,6 +100,12 @@ class Settings(BaseSettings):
         sans inclure sa valeur secrète ou une exception de lecture de fichier.
         """
         urls = [self.public_web_url, *self.allowed_web_origins]
+        if self.demo_mode and (self.email_mode != "disabled" or self.account_jobs_enabled):
+            raise ValueError("La démo exige EMAIL_MODE=disabled et ACCOUNT_JOBS_ENABLED=false")
+        if self.trusted_proxy_secret is not None and not (
+            self.trusted_proxy_secret.get_secret_value().isascii()
+        ):
+            raise ValueError("Le secret du relais doit utiliser uniquement des caractères ASCII")
         if not self.allowed_web_origins:
             raise ValueError("Au moins une origine web explicite est obligatoire")
         # Une origine est seulement schéma + hôte + port. Refuser identifiants,
@@ -153,6 +170,18 @@ class Settings(BaseSettings):
         # Un retour à la ligne pourrait injecter un autre en-tête dans le message.
         if "\r" in self.email_from or "\n" in self.email_from:
             raise ValueError("L'expéditeur ne peut contenir de retour à la ligne")
+        try:
+            self.account_support_email = validate_email(
+                self.account_support_email,
+                check_deliverability=False,
+                test_environment=self.environment == "development",
+            ).normalized
+        except EmailNotValidError:
+            raise ValueError("Le contact de suppression exige une adresse email valide") from None
+        if self.environment == "production" and self.account_support_email.endswith(
+            (".test", ".invalid", "@example.com", "@example.org", "@example.net")
+        ):
+            raise ValueError("La production exige un contact de suppression réellement configuré")
         return self
 
     @property

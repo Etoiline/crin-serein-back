@@ -7,6 +7,18 @@ Version de l'API : `0.4.0`, déclarée dans `pyproject.toml` et synchronisée av
 
 [Historique des changements](CHANGELOG.md) · [Instructions agent et validation](AGENTS.md)
 
+## Démonstration Railway
+
+La [préparation Railway et OVHcloud](../crin-serein-doc/guides/deployer-demo-railway-ovh.md)
+décrit le déploiement demandé pour `crinserein.etoiline.dev` : base dédiée avec TLS
+vérifié, migrations par un rôle distinct et API privée derrière le relais web.
+L'image utilise sa dernière étape `production` ; Compose conserve ses cibles locales.
+`DEMO_MODE=true` exige `EMAIL_MODE=disabled` et `ACCOUNT_JOBS_ENABLED=false`.
+Au démarrage, le seul compte fictif est préparé avec trois chevaux, 40 soins et
+des rappels. Son carnet est restauré chaque jour à Paris ; les parcours personnels
+et administratifs sont refusés côté API. Une base contenant d'autres comptes ou
+textes d'utilisation est refusée. La préparation ne modifie pas les services distants.
+
 ## Administration des comptes
 
 La première [administration des comptes](../crin-serein-doc/administration.md)
@@ -219,6 +231,25 @@ docker compose -f compose.yaml -f compose.mail-local.yaml run --rm --no-deps mig
 Le [guide des soins](../crin-serein-doc/guides/tester-soins.md#soins-indisponibles-en-local)
 décrit le diagnostic si les chevaux fonctionnent mais que les soins sont indisponibles.
 
+## Export et suppression du compte
+
+Le [parcours détaillé](../crin-serein-doc/suppression-export.md) ajoute l'export ZIP
+JSON/CSV et la fermeture des accès dès confirmation. La purge est programmée
+après sept jours ; un rappel remis tardivement repousse l'échéance pour garantir
+24 heures de préavis. Le support peut annuler depuis l'administration.
+
+Appliquer `0013_account_deletion` avant de relancer l'API. Configurer
+`ACCOUNT_SUPPORT_EMAIL` avec un vrai contact en production et garder
+`ACCOUNT_JOBS_ENABLED=true`. La tâche reprend les demandes au démarrage puis toutes
+les `ACCOUNT_JOBS_INTERVAL_SECONDS` secondes, 60 par défaut. Le transport SMTP
+doit être actif. L'adresse `.test` est réservée à Mailpit local.
+
+Les [essais dédiés](../crin-serein-doc/guides/tester-suppression-export.md) couvrent
+export, révocation, annulation et pannes. `python -m scripts.account_deletions`
+propose `process`, `export-registry` et `replay-registry`. Configurer la copie du
+registre hors des sauvegardes et la surveillance de la boîte d'annulation avant
+une ouverture réelle ; ces outils ne créent pas de stockage de production.
+
 ## Entretien des dépendances
 
 Les dépendances sont mises à jour le 25 octobre 2026 : FastAPI `0.162.0`,
@@ -232,7 +263,7 @@ signalent des changements de validation des paramètres et des corps JSON. Les t
 HTTP, les contrôles de typage et la pile PostgreSQL isolée servent à vérifier la
 compatibilité de ces mises à jour avec les contrats de l'application.
 
-## Vérifications
+## Contrôles du backend
 
 ```powershell
 # Les outils sont disponibles dans l'image de développement utilisée par Compose.

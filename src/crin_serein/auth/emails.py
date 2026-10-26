@@ -51,6 +51,8 @@ def build_email_message(sender: str, recipient: str, content: EmailContent) -> E
     message["From"] = sender
     message["To"] = recipient
     message["Subject"] = content.subject
+    if content.reply_to is not None:
+        message["Reply-To"] = content.reply_to
     message.set_content(rendered.text)
     message.add_alternative(rendered.html, subtype="html")
     html_part = list(message.iter_parts())[-1]

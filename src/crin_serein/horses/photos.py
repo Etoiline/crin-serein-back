@@ -1,0 +1,86 @@
+"""Valider les photos du carnet et ne conserver que leurs pixels réencodés.
+
+La limite porte sur le fichier décodé et sur ses dimensions avant chargement.
+L'orientation EXIF est appliquée, puis les métadonnées sont retirées. Aucun nom
+de fichier, chemin fourni par le client ou contenu SVG n'entre en stockage.
+"""
+
+import base64
+import binascii
+import io
+import warnings
+from uuid import UUID
+from zipfile import ZipFile
+
+from PIL import Image, ImageOps, UnidentifiedImageError
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from crin_serein.horses.models import Horse
+
+MAX_PHOTO_BYTES = 5 * 1024 * 1024
+MAX_PHOTO_PIXELS = 20_000_000
+MAX_PHOTO_ENCODED = 4 * ((MAX_PHOTO_BYTES + 2) // 3)
+PHOTO_SIZE = 960
+PHOTO_PREFIXES = {
+    "data:image/jpeg;base64": "JPEG",
+    "data:image/png;base64": "PNG",
+    "data:image/webp;base64": "WEBP",
+}
+
+
+def normalize_photo(value: object) -> bytes | None:
+    """Accepter JPEG, PNG et WebP jusqu'à 5 Mio, puis produire un WebP privé borné."""
+    if value is None:
+        return None
+    message = "Choisissez une image JPEG, PNG ou WebP valide de 5 Mo maximum."
+    if not isinstance(value, str) or len(value) > MAX_PHOTO_ENCODED + 32:
+        raise ValueError(message)
+    prefix, separator, encoded = value.partition(",")
+    if not separator or prefix not in PHOTO_PREFIXES or len(encoded) > MAX_PHOTO_ENCODED:
+        raise ValueError(message)
+    try:
+        content = base64.b64decode(encoded, validate=True)
+        if not content or len(content) > MAX_PHOTO_BYTES:
+            raise ValueError(message)
+        # Transformer l'avertissement Pillow en refus sans changer ses réglages globaux.
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(content), formats=("JPEG", "PNG", "WEBP")) as source:
+                if source.format != PHOTO_PREFIXES[prefix]:
+                    raise ValueError(message)
+                if source.width * source.height > MAX_PHOTO_PIXELS:
+                    raise ValueError("La photo ne doit pas dépasser 20 millions de pixels.")
+                source.load()
+                image = ImageOps.exif_transpose(source)
+                image.thumbnail((PHOTO_SIZE, PHOTO_SIZE), Image.Resampling.LANCZOS)
+                # Une nouvelle image coupe aussi les profils et informations annexes
+                # que certains plugins conservent lors d'une simple conversion.
+                alpha = "A" in image.getbands() or "transparency" in image.info
+                pixels = image.convert("RGBA" if alpha else "RGB")
+                clean = Image.new(pixels.mode, pixels.size)
+                clean.paste(pixels)
+                output = io.BytesIO()
+                clean.save(output, format="WEBP", quality=82, method=4)
+                return output.getvalue()
+    except (
+        binascii.Error,
+        OSError,
+        SyntaxError,
+        UnidentifiedImageError,
+        Image.DecompressionBombError,
+        Image.DecompressionBombWarning,
+    ) as error:
+        raise ValueError(message) from error
+
+
+def add_photos_to_export(archive: ZipFile, database: Session, owner_id: UUID) -> None:
+    """Ajouter uniquement les photos du responsable, nommées par l'UUID de leur fiche."""
+    photos = database.execute(
+        select(Horse.id, Horse.photo_data).where(
+            Horse.owner_id == owner_id, Horse.photo_version.is_not(None)
+        )
+    )
+    for horse_id, content in photos:
+        if content is not None:
+            archive.writestr(f"photos/{horse_id}.webp", content)

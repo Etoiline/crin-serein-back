@@ -239,6 +239,7 @@ def create_app(
                     "sex",
                     "breed",
                     "notes",
+                    "photo",
                     "horse_id",
                     "q",
                     "offset",

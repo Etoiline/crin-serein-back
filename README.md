@@ -57,6 +57,16 @@ la suppression définitive par un `204` sans corps après le commit.
 `0005_horses` ajoute sa table sans modifier les comptes et sessions. Le [guide de test](../crin-serein-doc/guides/tester-chevaux.md)
 décrit les essais sur PostgreSQL et le navigateur réels.
 
+La photo facultative demandée ensuite utilise la migration additive
+`0015_horse_photos` et Pillow pour valider JPEG, PNG et WebP (5 Mo et 20 millions
+de pixels maximum), appliquer l'orientation et réencoder sans métadonnées.
+Les POST/PUT de fiche acceptent `photo` en URL de données base64 ; l'omission
+préserve la photo existante et `null` la retire. Les pixels et la fiche sont
+enregistrés atomiquement. `photo_url` indique la lecture privée
+`GET /horses/{id}/photo?v={version}`, sans octets dans le JSON de liste.
+L'export inclut `photos/{id}.webp` ; supprimer une fiche retire aussi sa photo.
+Reconstruire l'image API pour installer la dépendance avant de relancer le service.
+
 La pagination des chevaux, demandée le 25 octobre 2026, est validée le 26 octobre 2026.
 `GET /horses` renvoie `{ items, total, all_total, offset, limit }`, avec 25 fiches
 par défaut et 100 au maximum. La recherche `q` dans nom, race et notes et le

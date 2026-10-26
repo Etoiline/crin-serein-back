@@ -29,6 +29,8 @@ uvicorn = { version = "==0.54.0", extras = ["standard"] }
 # par le lien de confirmation. Les versions exactes sont enregistrées dans le verrou.
 argon2-cffi = "==25.1.0"
 email-validator = "==2.3.0"
+# Décoder et réencoder les photos privées sans conserver leurs métadonnées.
+pillow = "==13.0.0"
 
 [tool.poetry.group.dev.dependencies]
 # Les outils de vérification sont séparés des dépendances nécessaires au serveur.

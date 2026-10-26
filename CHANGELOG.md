@@ -1,5 +1,7 @@
 # Changelog
 
+- Add validated private horse photos saved atomically with profiles and served without loading image bytes in lists.
+- Fix PostgreSQL storage for the stallion sex code and cover creation, filtering, and updates with integration tests.
 - Paginate owner-scoped horses with SQL search and sex filters and add complete lightweight selector options.
 - Add year and month filters to care histories before counting and pagination for expense navigation.
 - Paginate effective reminders with date filters and add bounded monthly calendar summaries with complete counts.

@@ -1,7 +1,8 @@
 """Valider une fiche complète et sélectionner les informations retournées au web.
 
 La même saisie sert à l'ajout et au remplacement par PUT. Un champ facultatif
-omis ou vide est effacé ; une propriété étrangère au contrat, notamment owner_id,
+omis ou vide est effacé, sauf la photo omise qui reste conservée ; une propriété
+étrangère au contrat, notamment owner_id,
 est refusée. L'autorisation provient uniquement de la session côté serveur.
 """
 
@@ -13,12 +14,17 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from crin_serein.auth.security import now_utc
+from crin_serein.horses.photos import normalize_photo
 
 HorseSex = Literal["mare", "gelding", "stallion"]
 
 
 class HorseInput(BaseModel):
-    """Accepter les cinq champs retenus sans identifiant ni responsabilité libre."""
+    """Accepter la fiche et une photo facultative sans responsabilité libre.
+
+    La photo omise est conservée en modification ; null la retire. Son contenu
+    base64 est validé et réencodé avant la transaction de fiche.
+    """
 
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
@@ -28,6 +34,13 @@ class HorseInput(BaseModel):
     sex: HorseSex | None = None
     breed: str | None = Field(default=None, max_length=100)
     notes: str | None = Field(default=None, max_length=5000)
+    photo: bytes | None = None
+
+    @field_validator("photo", mode="before", json_schema_input_type=str | None)
+    @classmethod
+    def validate_photo(cls, value: object) -> bytes | None:
+        """Refuser un faux fichier et garder uniquement les pixels de la photo."""
+        return normalize_photo(value)
 
     @field_validator("name", "breed", "notes", mode="before")
     @classmethod
@@ -110,6 +123,7 @@ class HorseView(BaseModel):
     sex: HorseSex | None
     breed: str | None
     notes: str | None
+    photo_url: str | None
     created_at: datetime
     updated_at: datetime
 

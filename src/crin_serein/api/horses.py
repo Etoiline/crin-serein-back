@@ -6,13 +6,14 @@ incluent owner_id : une URL connue ne donne jamais accès à un autre carnet.
 """
 
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Query, Response
 
 from crin_serein.auth.dependencies import AcceptedUser, CsrfSession, Database
 from crin_serein.auth.schemas import ErrorView
 from crin_serein.auth.security import now_utc
+from crin_serein.auth.services import auth_error
 from crin_serein.horses.listing import HorseSexFilter, horse_options, horse_page
 from crin_serein.horses.models import Horse
 from crin_serein.horses.schemas import HorseInput, HorseListView, HorseOptionView, HorseView
@@ -54,7 +55,14 @@ def create_horse(
 ) -> HorseView:
     """Déduire le responsable de la session et confirmer la transaction avant le 201."""
     now = now_utc()
-    horse = Horse(owner_id=user.id, created_at=now, updated_at=now, **payload.model_dump())
+    horse = Horse(
+        owner_id=user.id,
+        created_at=now,
+        updated_at=now,
+        photo_data=payload.photo,
+        photo_version=uuid4() if payload.photo is not None else None,
+        **payload.model_dump(exclude={"photo"}),
+    )
     database.add(horse)
     database.commit()
     database.refresh(horse)
@@ -68,6 +76,15 @@ def read_horse(horse_id: UUID, database: Database, user: AcceptedUser) -> HorseV
     return HorseView.model_validate(owned_horse(database, horse_id, user.id))
 
 
+@router.get("/{horse_id}/photo", response_class=Response)
+def read_horse_photo(horse_id: UUID, database: Database, user: AcceptedUser) -> Response:
+    """Servir les pixels au seul responsable, avec les protections HTTP privées communes."""
+    horse = owned_horse(database, horse_id, user.id)
+    if horse.photo_data is None:
+        raise auth_error(404, "horse_not_found", "Aucune photo disponible pour ce cheval.")
+    return Response(content=horse.photo_data, media_type="image/webp")
+
+
 @router.put("/{horse_id}", response_model=HorseView)
 def update_horse(
     horse_id: UUID,
@@ -78,13 +95,17 @@ def update_horse(
 ) -> HorseView:
     """Remplacer les champs de la fiche sans modifier son identifiant ni son responsable.
 
-    L'absence d'un champ facultatif efface sa valeur. La date de création reste
+    L'absence d'un champ facultatif efface sa valeur, sauf pour la photo. La date de création reste
     stable et updated_at reflète le dernier enregistrement confirmé. Une panne
     du commit est gérée par l'application sans annoncer de sauvegarde réussie.
     """
     horse = owned_horse(database, horse_id, user.id)
-    for field, value in payload.model_dump().items():
+    for field, value in payload.model_dump(exclude={"photo"}).items():
         setattr(horse, field, value)
+    # Un ancien client peut modifier une fiche sans connaître les photos.
+    if "photo" in payload.model_fields_set:
+        horse.photo_data = payload.photo
+        horse.photo_version = uuid4() if payload.photo is not None else None
     horse.updated_at = now_utc()
     database.commit()
     database.refresh(horse)

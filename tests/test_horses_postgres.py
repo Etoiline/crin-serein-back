@@ -90,6 +90,48 @@ def test_postgres_horse_pagination_and_search(horse_pg_engine: Engine) -> None:
                 database.commit()
 
 
+def test_postgres_all_sexes_can_be_created_filtered_and_updated(horse_pg_engine: Engine) -> None:
+    """Vérifier la vraie borne VARCHAR, ignorée par SQLite, avec les trois codes autorisés."""
+    label = uuid4().hex
+    email = f"horse-sex-{label}@example.com"
+    settings = Settings(_env_file=None)
+    mailbox = Mailbox()
+    with TestClient(
+        create_app(settings, horse_pg_engine, mailbox),
+        client=(label, 50000),
+        headers={"Origin": settings.public_web_url},
+    ) as client:
+        try:
+            register_verified(client, mailbox, email)
+            assert login(client, email).status_code == 200
+            horses = []
+            for sex in ("mare", "gelding", "stallion"):
+                result = post(client, "/horses", {"name": f"Cheval {sex}", "sex": sex})
+                assert result.status_code == 201
+                horse = result.json()
+                horses.append(horse)
+                assert client.get(f"/horses/{horse['id']}").json()["sex"] == sex
+                filtered = client.get("/horses", params={"sex": sex}).json()
+                assert filtered["total"] == 1 and filtered["items"] == [horse]
+            updated = client.put(
+                f"/horses/{horses[1]['id']}",
+                json={"name": "Entier modifié", "sex": "stallion"},
+                headers=csrf_headers(client),
+            )
+            assert updated.status_code == 200 and updated.json()["sex"] == "stallion"
+            assert client.get("/horses", params={"sex": "stallion"}).json()["total"] == 2
+            assert client.get("/horses", params={"sex": "gelding"}).json()["total"] == 0
+            with Session(horse_pg_engine) as database:
+                saved = database.get(Horse, UUID(horses[1]["id"]))
+                assert saved is not None and saved.sex == "stallion"
+        finally:
+            with Session(horse_pg_engine) as database:
+                owners = select(User.id).where(User.email == email)
+                database.execute(delete(Horse).where(Horse.owner_id.in_(owners)))
+                database.execute(delete(User).where(User.email == email))
+                database.commit()
+
+
 def test_postgres_journey_isolation_and_constraints(horse_pg_engine: Engine) -> None:
     """Vérifier persistance, isolation et refus SQL indépendants de Pydantic."""
     label = uuid4().hex

@@ -1,5 +1,7 @@
 # Changelog
 
+## 0.5.0 - 2026-10-26
+
 - Bound shared demo storage to 15 horses, 200 care events, 100 reminders, and 20 MiB of photos with configurable per-IP write limits and concurrent capacity checks.
 - Add password-confirmed JSON/CSV account exports and delayed deletion with access revocation, email reminders, support cancellation, and erasure registry tools.
 - Prepare an isolated Railway demo with verified PostgreSQL TLS, restricted accounts, daily data resets, and authenticated web proxying.

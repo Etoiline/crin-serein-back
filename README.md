@@ -275,6 +275,25 @@ signalent des changements de validation des paramètres et des corps JSON. Les t
 HTTP, les contrôles de typage et la pile PostgreSQL isolée servent à vérifier la
 compatibilité de ces mises à jour avec les contrats de l'application.
 
+## Détection de secrets
+
+Les mots de passe des comptes fictifs de tests sont générés à chaque processus dans
+`tests/auth_support.py`. Les anciennes valeurs versionnées servaient uniquement aux
+scénarios automatisés.
+
+Les constantes `DEMO_EMAIL` et `DEMO_PASSWORD` de `src/crin_serein/demo/access.py`
+sont des identifiants volontairement publics, également présents dans le frontend
+de démonstration. Ils ouvrent le carnet synthétique sur une base dédiée, avec le rôle
+`user`. L'adresse ne correspond à aucune boîte email ; les parcours personnels et
+administratifs sont fermés en mode démo.
+
+Pour une alerte GitGuardian sur ces valeurs, vérifier le fichier et l'usage indiqués
+dans l'incident : classer un ancien mot de passe de test avec **Ignore → Test credential**,
+et les identifiants publics de la démo avec **Ignore → False positive (not a secret)**.
+Le [classement de chaque incident](https://docs.gitguardian.com/internal-repositories-monitoring/remediate/overview)
+dans le tableau de bord traite aussi ses occurrences historiques et les prochaines
+occurrences de la même valeur.
+
 ## Contrôles du backend
 
 ```powershell

@@ -1,5 +1,7 @@
 # Changelog
 
+- Generate authentication test passwords per process and document public demo credentials for GitGuardian incident triage.
+
 ## 0.5.0 - 2026-10-26
 
 - Bound shared demo storage to 15 horses, 200 care events, 100 reminders, and 20 MiB of photos with configurable per-IP write limits and concurrent capacity checks.

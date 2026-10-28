@@ -7,6 +7,7 @@ sans connexion réseau et sans journaliser les liens personnels des scénarios.
 """
 
 import re
+import secrets
 from typing import Any
 
 from fastapi import FastAPI
@@ -17,10 +18,11 @@ from crin_serein.auth.email_templates import EmailContent, render_email
 from crin_serein.auth.security import now_utc
 from crin_serein.terms.models import TermsRegistry, TermsVersion
 
-# Valeurs publiques exclusivement destinées aux comptes fictifs des tests.
-# Deux valeurs permettent de distinguer l'ancien et le nouveau mot de passe.
-PASSWORD = "Mes chevaux au pré 2026!"
-OTHER_PASSWORD = "Un autre carnet de soins 2026!"
+# Générer les mots de passe des comptes fictifs une fois par processus de test.
+# Les scénarios partagent ces valeurs pour comparer l'ancien et le nouveau secret,
+# sans conserver de mot de passe réutilisable dans les sources versionnées.
+PASSWORD = secrets.token_urlsafe(24)
+OTHER_PASSWORD = secrets.token_urlsafe(24)
 
 
 class Mailbox:

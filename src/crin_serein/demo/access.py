@@ -6,6 +6,8 @@ from crin_serein.auth.dependencies import AuthSettings
 from crin_serein.auth.services import auth_error
 
 # Identifiants publics d'un compte synthétique, sans boîte email ni privilège admin.
+# Le frontend de démo les affiche pour ouvrir le carnet fictif sur sa base dédiée.
+# Leur qualification dans GitGuardian est décrite dans le README du backend.
 DEMO_EMAIL = "demo@crinserein.etoiline.dev"
 DEMO_PASSWORD = "Balade au pre fictif 2026!"
 

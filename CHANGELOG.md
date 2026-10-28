@@ -1,5 +1,7 @@
 # Changelog
 
+## 0.5.1 - 2026-10-28
+
 - Bound aggregate HTTP body memory and upload time, and prevent account row locks from blocking other users' password verification.
 - Isolate rate-limit SQL connections, bound Argon2 processing, and prevent account deletion notification starvation.
 - Limit HTTP request bodies to 8 MiB and process photos outside the event loop with bounded concurrency.

@@ -14,7 +14,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from crin_serein.auth.security import now_utc
-from crin_serein.horses.photos import normalize_photo
+from crin_serein.horses.photos import MAX_PHOTO_ENCODED
 
 HorseSex = Literal["mare", "gelding", "stallion"]
 
@@ -23,7 +23,8 @@ class HorseInput(BaseModel):
     """Accepter la fiche et une photo facultative sans responsabilité libre.
 
     La photo omise est conservée en modification ; null la retire. Son contenu
-    base64 est validé et réencodé avant la transaction de fiche.
+    base64 est borné ici ; le décodage et le réencodage ont lieu dans le thread
+    de la route, après les contrôles d'accès et avant l'écriture de la fiche.
     """
 
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
@@ -34,13 +35,7 @@ class HorseInput(BaseModel):
     sex: HorseSex | None = None
     breed: str | None = Field(default=None, max_length=100)
     notes: str | None = Field(default=None, max_length=5000)
-    photo: bytes | None = None
-
-    @field_validator("photo", mode="before", json_schema_input_type=str | None)
-    @classmethod
-    def validate_photo(cls, value: object) -> bytes | None:
-        """Refuser un faux fichier et garder uniquement les pixels de la photo."""
-        return normalize_photo(value)
+    photo: str | None = Field(default=None, max_length=MAX_PHOTO_ENCODED + 32)
 
     @field_validator("name", "breed", "notes", mode="before")
     @classmethod

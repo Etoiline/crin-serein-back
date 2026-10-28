@@ -1,11 +1,16 @@
 """Vérifier les photos privées, leur validation et leur transaction avec la fiche."""
 
+import asyncio
 import base64
 import io
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from typing import cast
 from uuid import UUID
 from zipfile import ZipFile
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import Engine, inspect, select
@@ -13,6 +18,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from crin_serein.auth.models import User
+from crin_serein.horses import photos as photo_processing
 from crin_serein.horses.models import Horse
 from crin_serein.horses.photos import add_photos_to_export
 from tests.auth_support import Mailbox, csrf_headers, login, post, register_verified
@@ -178,3 +184,90 @@ def test_export_includes_the_owners_photos_only(
     with ZipFile(io.BytesIO(exported.getvalue())) as archive:
         assert archive.read(f"photos/{first['id']}.webp") == content
         assert f"photos/{other['id']}.webp" not in archive.namelist()
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT"])
+def test_photo_processing_leaves_http_loop_available(
+    horse_client: TestClient, monkeypatch: pytest.MonkeyPatch, method: str
+) -> None:
+    """Maintenir une conversion en cours et vérifier la santé HTTP avant sa libération."""
+    path = "/horses"
+    if method == "PUT":
+        horse = post(horse_client, path, {"name": "Avant"}).json()
+        path += f"/{horse['id']}"
+    started, release = Event(), Event()
+    on_event_loop: list[bool] = []
+    original = photo_processing.normalize_photo
+
+    def paused(value: object) -> bytes | None:
+        """Observer le contexte réel de conversion sans changer les pixels produits."""
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            on_event_loop.append(False)
+        else:
+            on_event_loop.append(True)
+        started.set()
+        assert release.wait(5), "Le test doit libérer la conversion"
+        return original(value)
+
+    monkeypatch.setattr(photo_processing, "normalize_photo", paused)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        upload = pool.submit(
+            horse_client.request,
+            method,
+            path,
+            json={"name": "Après", "photo": photo(size=(32, 32))},
+            headers=csrf_headers(horse_client),
+        )
+        try:
+            assert started.wait(3)
+            assert on_event_loop == [False]
+            assert horse_client.get("/health").status_code == 200
+            assert not upload.done()
+        finally:
+            release.set()
+        assert upload.result(timeout=5).status_code == (201 if method == "POST" else 200)
+
+
+def test_photo_capacity_rejects_concurrent_conversion_and_recovers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refuser une seconde conversion sans attente, puis rendre la capacité disponible."""
+    started, release = Event(), Event()
+    original = photo_processing.normalize_photo
+    value = photo(size=(32, 32))
+
+    def paused(value: object) -> bytes | None:
+        """Occuper réellement la capacité pour exercer le refus concurrent."""
+        started.set()
+        assert release.wait(5), "Le test doit libérer la conversion"
+        return original(value)
+
+    monkeypatch.setattr(photo_processing, "normalize_photo", paused)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(photo_processing.process_photo, value)
+        try:
+            assert started.wait(3)
+            with pytest.raises(HTTPException) as busy:
+                photo_processing.process_photo(value)
+            assert busy.value.status_code == 503
+            detail = cast(dict[str, object], busy.value.detail)
+            assert detail["code"] == "photo_processing_busy"
+            assert busy.value.headers == {"Retry-After": "1"}
+            # Retirer une photo ne consomme aucune capacité de décodage.
+            assert photo_processing.process_photo(None) is None
+        finally:
+            release.set()
+        assert first.result(timeout=5) is not None
+    assert photo_processing.process_photo(value) is not None
+
+
+def test_photo_capacity_is_released_after_invalid_input() -> None:
+    """Une image refusée ne doit pas immobiliser la place de traitement du processus."""
+    with pytest.raises(HTTPException) as rejected:
+        photo_processing.process_photo("data:image/png;base64,@@@")
+    assert rejected.value.status_code == 422
+    detail = cast(dict[str, object], rejected.value.detail)
+    assert detail["fields"] == ["photo"]
+    assert photo_processing.process_photo(photo(size=(32, 32))) is not None

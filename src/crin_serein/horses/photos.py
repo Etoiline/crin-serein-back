@@ -9,9 +9,11 @@ import base64
 import binascii
 import io
 import warnings
+from threading import BoundedSemaphore
 from uuid import UUID
 from zipfile import ZipFile
 
+from fastapi import HTTPException
 from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -27,6 +29,37 @@ PHOTO_PREFIXES = {
     "data:image/png;base64": "PNG",
     "data:image/webp;base64": "WEBP",
 }
+# Une conversion par processus borne les images décodées simultanément. Un refus
+# immédiat évite que des threads HTTP attendent tous une place dans une file.
+_processing_slot = BoundedSemaphore(1)
+
+
+def process_photo(value: str | None) -> bytes | None:
+    """Convertir dans le thread de la route, avec une capacité partagée et un refus public."""
+    if value is None:
+        return None
+    if not _processing_slot.acquire(blocking=False):
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "photo_processing_busy",
+                "message": "Le traitement des photos est occupé. Réessayez dans un instant.",
+            },
+            headers={"Retry-After": "1"},
+        )
+    try:
+        return normalize_photo(value)
+    except ValueError:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "validation_error",
+                "message": "Vérifiez les informations saisies dans le formulaire.",
+                "fields": ["photo"],
+            },
+        ) from None
+    finally:
+        _processing_slot.release()
 
 
 def normalize_photo(value: object) -> bytes | None:

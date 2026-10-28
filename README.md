@@ -275,6 +275,21 @@ signalent des changements de validation des paramètres et des corps JSON. Les t
 HTTP, les contrôles de typage et la pile PostgreSQL isolée servent à vérifier la
 compatibilité de ces mises à jour avec les contrats de l'application.
 
+## Limites HTTP et traitement des photos
+
+L'API et le relais Caddy limitent chaque corps HTTP à **8 Mio**, soit 8 388 608
+octets. Ce plafond laisse passer une photo de 5 Mio encodée en base64 avec les
+champs de sa fiche. L'API vérifie la taille annoncée puis compte les octets reçus,
+y compris sans `Content-Length` ou avec une longueur incorrecte. Un dépassement
+retourne **413** avant le parseur JSON et les dépendances SQL ou d'authentification.
+
+Le décodage et le réencodage des photos ont lieu dans le thread de la route,
+après les contrôles d'accès. **Une seule conversion par processus** est autorisée.
+Une demande concurrente reçoit **503** avec `Retry-After: 1` ; elle ne prend pas
+place dans une file de threads en attente. Une photo invalide garde le refus
+**422** sur le champ `photo`. Le formulaire conserve sa saisie pour permettre un
+nouvel essai. Les limites de 5 Mio et 20 millions de pixels restent appliquées.
+
 ## Détection de secrets
 
 Les mots de passe des comptes fictifs de tests sont générés à chaque processus dans

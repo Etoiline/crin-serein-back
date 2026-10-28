@@ -21,13 +21,16 @@ from crin_serein.demo.limits import (
 )
 from crin_serein.horses.listing import HorseSexFilter, horse_options, horse_page
 from crin_serein.horses.models import Horse
+from crin_serein.horses.photos import process_photo
 from crin_serein.horses.schemas import HorseInput, HorseListView, HorseOptionView, HorseView
 from crin_serein.horses.services import owned_horse
 
 router = APIRouter(
     prefix="/horses",
     tags=["Chevaux"],
-    responses={status: {"model": ErrorView} for status in (401, 403, 404, 409, 415, 422, 429, 503)},
+    responses={
+        status: {"model": ErrorView} for status in (401, 403, 404, 409, 413, 415, 422, 429, 503)
+    },
 )
 
 
@@ -61,14 +64,17 @@ def create_horse(
 ) -> HorseView:
     """Déduire le responsable de la session et confirmer la transaction avant le 201."""
     ensure_demo_capacity(database, settings, user.id, "horses")
-    ensure_demo_photo_capacity(database, settings, user.id, payload.photo)
+    # Une route synchrone est exécutée dans un thread par FastAPI ; Pillow ne
+    # bloque donc pas la boucle HTTP pendant le décodage et le réencodage.
+    photo = process_photo(payload.photo)
+    ensure_demo_photo_capacity(database, settings, user.id, photo)
     now = now_utc()
     horse = Horse(
         owner_id=user.id,
         created_at=now,
         updated_at=now,
-        photo_data=payload.photo,
-        photo_version=uuid4() if payload.photo is not None else None,
+        photo_data=photo,
+        photo_version=uuid4() if photo is not None else None,
         **payload.model_dump(exclude={"photo"}),
     )
     database.add(horse)
@@ -110,13 +116,14 @@ def update_horse(
     """
     horse = owned_horse(database, horse_id, user.id)
     if "photo" in payload.model_fields_set:
-        ensure_demo_photo_capacity(database, settings, user.id, payload.photo, horse_id)
+        photo = process_photo(payload.photo)
+        ensure_demo_photo_capacity(database, settings, user.id, photo, horse_id)
     for field, value in payload.model_dump(exclude={"photo"}).items():
         setattr(horse, field, value)
     # Un ancien client peut modifier une fiche sans connaître les photos.
     if "photo" in payload.model_fields_set:
-        horse.photo_data = payload.photo
-        horse.photo_version = uuid4() if payload.photo is not None else None
+        horse.photo_data = photo
+        horse.photo_version = uuid4() if photo is not None else None
     horse.updated_at = now_utc()
     database.commit()
     database.refresh(horse)

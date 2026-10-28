@@ -35,6 +35,7 @@ from crin_serein.api.terms import router as terms_router
 from crin_serein.auth.deletion import deletion_loop
 from crin_serein.auth.emails import EmailSender, SmtpEmailSender
 from crin_serein.core.config import Settings, get_settings
+from crin_serein.core.http import RequestBodyLimitMiddleware
 from crin_serein.db.session import create_database_engine
 from crin_serein.demo.access import require_demo_access
 from crin_serein.demo.seed import demo_loop, seed_demo
@@ -349,6 +350,9 @@ def create_app(
             headers={"Cache-Control": "no-store"},
         )
 
+    # Dernier middleware ajouté, premier exécuté : le refus précède notamment
+    # la lecture JSON de FastAPI et les compteurs ou dépendances de session.
+    application.add_middleware(RequestBodyLimitMiddleware)
     application.include_router(auth_router)
     application.include_router(account_security_router)
     application.include_router(account_data_router)

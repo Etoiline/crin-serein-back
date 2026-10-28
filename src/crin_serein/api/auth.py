@@ -30,9 +30,10 @@ from crin_serein.auth.schemas import (
 )
 from crin_serein.auth.security import (
     dummy_password_hash,
-    normalize_password,
+    hash_password,
     now_utc,
     password_hasher,
+    password_processing,
     validate_new_password,
     verify_password,
 )
@@ -47,6 +48,7 @@ from crin_serein.auth.services import (
     rate_allowed,
     revoke_account_access,
 )
+from crin_serein.db.session import get_rate_limit_engine
 from crin_serein.demo.access import DEMO_EMAIL
 from crin_serein.terms.schemas import RegistrationConfirmationInput
 from crin_serein.terms.services import record_acceptance
@@ -193,7 +195,7 @@ def register(
     limit_ip(request, "register", 10, 3600, now)
     require_email_transport(request, settings)
     allowed = rate_allowed(
-        request.app.state.database_engine, "verification:email", payload.email, 3, 3600, now
+        get_rate_limit_engine(request), "verification:email", payload.email, 3, 3600, now
     )
     # Aucun travail Argon2 n'est nécessaire avant le choix d'un mot de passe.
     # Le middleware conserve le délai minimal public et l'envoi reste hors réponse ;
@@ -261,7 +263,7 @@ def request_verification(
     limit_ip(request, "verification", 10, 3600, now)
     require_email_transport(request, settings)
     allowed = rate_allowed(
-        request.app.state.database_engine, "verification:email", payload.email, 3, 3600, now
+        get_rate_limit_engine(request), "verification:email", payload.email, 3, 3600, now
     )
     user = database.scalar(select(User).where(User.email == payload.email).with_for_update())
     if allowed and user is not None and user.email_verified_at is None and user.is_active:
@@ -314,7 +316,7 @@ def confirm_email(
     # L'accord, le lien et la vérification partagent le même commit. Un texte
     # remplacé depuis l'affichage du formulaire laisse le lien encore utilisable.
     record_acceptance(database, user, payload.terms_version_id, now, "registration")
-    user.password_hash = password_hasher.hash(password)
+    user.password_hash = hash_password(password)
     user.email_verified_at = now
     revoke_account_access(database, user, now)
     database.commit()
@@ -343,43 +345,42 @@ def login(
     # Le compte démo est partagé : son quota email ne doit pas bloquer tous les
     # visiteurs après dix essais. Le quota par adresse IP reste toujours actif.
     if not settings.demo_mode and not rate_allowed(
-        request.app.state.database_engine, "login:email", payload.email, 10, 900, now
+        get_rate_limit_engine(request), "login:email", payload.email, 10, 900, now
     ):
         raise auth_error(429, "rate_limited", "Trop de tentatives. Réessayez plus tard.", 900)
-    # Le verrou sérialise cette connexion avec une récupération. Si celle-ci change
-    # d'abord le mot de passe, l'ancienne saisie échoue ; si la connexion réussit
-    # d'abord, sa nouvelle session sera révoquée par la récupération suivante.
-    user = database.scalar(select(User).where(User.email == payload.email).with_for_update())
-    # Les anciens comptes en attente peuvent encore avoir une empreinte issue du
-    # premier parcours. Elle ne doit pas devenir utilisable avant vérification.
-    encoded = (
-        user.password_hash
-        if user is not None
-        and user.email_verified_at is not None
-        and user.password_hash is not None
-        else dummy_password_hash
-    )
-    valid = verify_password(payload.password.get_secret_value(), encoded)
-    if (
-        not valid
-        or (settings.demo_mode and payload.email != DEMO_EMAIL)
-        or user is None
-        or not user.is_active
-        or user.email_verified_at is None
-        or user.password_hash is None
-    ):
-        raise auth_error(401, "invalid_credentials", "Adresse email ou mot de passe incorrect.")
-    # Faire évoluer les paramètres Argon2 au succès évite d'exiger un changement
-    # de mot de passe. La même normalisation est conservée lors du nouveau hachage.
-    if password_hasher.check_needs_rehash(user.password_hash):
-        user.password_hash = password_hasher.hash(
-            normalize_password(payload.password.get_secret_value())
+    # Réserver avant toute lecture/verrou de compte garde le refus de capacité
+    # indépendant de l'existence de l'adresse. Les quotas sont déjà confirmés.
+    with password_processing():
+        # Le verrou sérialise cette connexion avec une récupération. Si celle-ci
+        # change d'abord le mot de passe, l'ancienne saisie échoue ; dans l'ordre
+        # inverse, la récupération révoquera aussi la session créée ici.
+        user = database.scalar(select(User).where(User.email == payload.email).with_for_update())
+        # Une empreinte provisoire d'un ancien compte en attente reste inutilisable.
+        encoded = (
+            user.password_hash
+            if user is not None
+            and user.email_verified_at is not None
+            and user.password_hash is not None
+            else dummy_password_hash
         )
-    current = create_session(
-        database, settings, response, now, user, payload.remember_me, csrf_session
-    )
-    database.commit()
-    return auth_view(user, current, database)
+        valid = verify_password(payload.password.get_secret_value(), encoded)
+        if (
+            not valid
+            or (settings.demo_mode and payload.email != DEMO_EMAIL)
+            or user is None
+            or not user.is_active
+            or user.email_verified_at is None
+            or user.password_hash is None
+        ):
+            raise auth_error(401, "invalid_credentials", "Adresse email ou mot de passe incorrect.")
+        # Faire évoluer les paramètres au succès, dans la même réservation Argon2.
+        if password_hasher.check_needs_rehash(user.password_hash):
+            user.password_hash = hash_password(payload.password.get_secret_value())
+        current = create_session(
+            database, settings, response, now, user, payload.remember_me, csrf_session
+        )
+        database.commit()
+        return auth_view(user, current, database)
 
 
 @router.get("/me", response_model=AuthView)
@@ -434,7 +435,7 @@ def request_reset(
     limit_ip(request, "reset-request", 10, 3600, now)
     require_email_transport(request, settings)
     allowed = rate_allowed(
-        request.app.state.database_engine, "reset:email", payload.email, 3, 3600, now
+        get_rate_limit_engine(request), "reset:email", payload.email, 3, 3600, now
     )
     user = database.scalar(select(User).where(User.email == payload.email).with_for_update())
     if allowed and user is not None and user.is_active and user.email_verified_at is not None:
@@ -500,7 +501,7 @@ def confirm_reset(
             "weak_password",
             "Choisissez un mot de passe moins courant, sans votre adresse email.",
         ) from None
-    user.password_hash = password_hasher.hash(password)
+    user.password_hash = hash_password(password)
     revoke_account_access(database, user, now)
     database.commit()
     queue_email(

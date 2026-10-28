@@ -37,9 +37,9 @@ from crin_serein.auth.schemas import (
     TokenInput,
 )
 from crin_serein.auth.security import (
+    hash_password,
     new_token,
     now_utc,
-    password_hasher,
     token_digest,
     validate_new_password,
     verify_password,
@@ -52,6 +52,7 @@ from crin_serein.auth.services import (
     rate_allowed,
     revoke_account_access,
 )
+from crin_serein.db.session import get_rate_limit_engine
 
 router = APIRouter(prefix="/auth", tags=["Sécurité du compte"], responses=auth_router.responses)
 
@@ -92,7 +93,7 @@ def change_password(
             422, "password_unchanged", "Choisissez un mot de passe différent du précédent."
         )
     remember, expires, idle = current.remember_me, current.expires_at, current.idle_seconds
-    user.password_hash = password_hasher.hash(password)
+    user.password_hash = hash_password(password)
     revoke_account_access(database, user, now)
     replacement = create_session(
         database, settings, response, now, user, remember, absolute_expires_at=expires
@@ -156,11 +157,11 @@ def request_email_change(
             422, "email_unchanged", "Choisissez une adresse différente de l'adresse actuelle."
         )
     if not rate_allowed(
-        request.app.state.database_engine, "email-change:user", str(user.id), 3, 3600, now
+        get_rate_limit_engine(request), "email-change:user", str(user.id), 3, 3600, now
     ):
         raise auth_error(429, "rate_limited", "Trop de demandes. Réessayez plus tard.", 3600)
     target_allowed = rate_allowed(
-        request.app.state.database_engine, "email-change:target", payload.email, 3, 3600, now
+        get_rate_limit_engine(request), "email-change:target", payload.email, 3, 3600, now
     )
     available = database.scalar(select(User.id).where(User.email == payload.email)) is None
     database.execute(delete(EmailChangeRequest).where(EmailChangeRequest.expires_at <= now))

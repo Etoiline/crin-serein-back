@@ -16,6 +16,7 @@ from crin_serein.auth.models import AuthSession, EmailChangeRequest, User
 from crin_serein.auth.schemas import EmailChangeView
 from crin_serein.auth.security import as_utc, verify_password
 from crin_serein.auth.services import auth_error, rate_allowed
+from crin_serein.db.session import get_rate_limit_engine
 
 
 def lock_account(
@@ -67,7 +68,7 @@ def reauthenticate(request: Request, user: User, password: str, now: datetime) -
     peuvent atteindre ce contrôle de réauthentification.
     """
     if not rate_allowed(
-        request.app.state.database_engine, "account-reauth:user", str(user.id), 10, 900, now
+        get_rate_limit_engine(request), "account-reauth:user", str(user.id), 10, 900, now
     ):
         raise auth_error(429, "rate_limited", "Trop de tentatives. Réessayez plus tard.", 900)
     assert user.password_hash is not None

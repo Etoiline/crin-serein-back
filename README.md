@@ -149,6 +149,20 @@ La connexion attend la vérification de l'email. L'API expose les parcours `/aut
 inscription, confirmation, connexion, utilisateur courant, déconnexion et récupération.
 Les sessions sont révocables en base, avec cookies protégés et contrôle CSRF.
 Les mots de passe sont hachés avec Argon2id et les demandes limitées en base.
+Les compteurs disposent d'un pool autonome de deux connexions SQL au maximum,
+sans débordement : leur commit reste possible lorsque les requêtes retiennent
+toutes les connexions métier. Le nombre de connexions à prévoir par processus
+est donc de 15 pour les requêtes et de 2 supplémentaires pour les quotas.
+Les deux pools utilisent le même rôle applicatif et TLS vérifié.
+
+Hachages et vérifications partagent une seule place Argon2 par processus, avec
+les paramètres inchangés (64 Mio, trois passages). Une capacité occupée reçoit
+**503** avec le code `password_processing_busy` et `Retry-After: 1`, sans attendre
+dans une file de threads. Le refus annule la mutation et laisse les liens email
+réutilisables ; la saisie du formulaire reste disponible pour réessayer.
+La connexion réserve cette capacité avant de rechercher le compte : une adresse
+connue et une adresse inconnue reçoivent le même refus lorsqu'elle est occupée.
+
 Les actions privées permettent le changement du mot de passe et de l'email après
 vérification du mot de passe actuel. Le nouvel email exige les preuves des deux
 boîtes. Une réussite renouvelle le navigateur courant sans repousser son échéance
@@ -255,6 +269,10 @@ Appliquer `0013_account_deletion` avant de relancer l'API. Configurer
 `ACCOUNT_JOBS_ENABLED=true`. La tâche reprend les demandes au démarrage puis toutes
 les `ACCOUNT_JOBS_INTERVAL_SECONDS` secondes, 60 par défaut. Le transport SMTP
 doit être actif. L'adresse `.test` est réservée à Mailpit local.
+Chaque passage sélectionne au plus cent actions réellement dues : premier avis,
+rappel non encore remis ou purge après son préavis de 24 heures. Les comptes
+déjà avertis qui attendent simplement leur échéance ne prennent aucune place
+dans ce lot et ne retardent pas les nouveaux emails.
 
 Les [essais dédiés](../crin-serein-doc/guides/tester-suppression-export.md) couvrent
 export, révocation, annulation et pannes. `python -m scripts.account_deletions`

@@ -10,16 +10,24 @@ import hashlib
 import re
 import secrets
 import unicodedata
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
+from threading import BoundedSemaphore, local
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
+from fastapi import HTTPException
 
 # Argon2id produit lui-même un sel différent pour chaque empreinte. memory_cost est
 # exprimé en Kio : 65536 représente 64 Mio ; time_cost définit trois passages.
 # Ces paramètres sont explicites pour permettre leur mesure et leur évolution sur
 # l'hébergement choisi. La connexion sait rehacher une ancienne empreinte valide.
 password_hasher = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=1)
+# Hachages et vérifications partagent une seule place par processus. Un refus
+# immédiat borne la mémoire Argon2 sans immobiliser les threads dans une file.
+_password_slot = BoundedSemaphore(1)
+_password_reservation = local()
 # Une adresse inconnue doit aussi déclencher une vérification Argon2. Cette empreinte
 # fictive est créée une fois par processus, sans identité ni mot de passe prédéfini.
 dummy_password_hash = password_hasher.hash(secrets.token_urlsafe(32))
@@ -122,6 +130,42 @@ def validate_new_password(value: str, email: str | None = None) -> str:
     return value
 
 
+@contextmanager
+def password_processing() -> Iterator[None]:
+    """Réserver Argon2 dans un traitement synchrone, avec réentrée du même thread.
+
+    La connexion réserve avant la lecture du compte, afin qu'un refus de capacité
+    ne distingue pas une adresse existante d'une adresse inconnue. Ses calculs
+    imbriqués réutilisent cette place, sans autoriser un autre thread à entrer.
+    """
+    if getattr(_password_reservation, "active", False):
+        yield
+        return
+    if not _password_slot.acquire(blocking=False):
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "password_processing_busy",
+                "message": (
+                    "La vérification des mots de passe est occupée. Réessayez dans un instant."
+                ),
+            },
+            headers={"Retry-After": "1"},
+        )
+    _password_reservation.active = True
+    try:
+        yield
+    finally:
+        _password_reservation.active = False
+        _password_slot.release()
+
+
+def hash_password(value: str) -> str:
+    """Protéger aussi créations, changements, rehachages et restauration de la démo."""
+    with password_processing():
+        return password_hasher.hash(normalize_password(value))
+
+
 def verify_password(value: str, encoded: str) -> bool:
     """Comparer une saisie normalisée à une empreinte encodée sans propager son erreur.
 
@@ -129,7 +173,8 @@ def verify_password(value: str, encoded: str) -> bool:
     est absent. Une saisie incorrecte et une empreinte illisible retournent False :
     aucune différence interne n'est révélée dans la réponse publique de connexion.
     """
-    try:
-        return password_hasher.verify(encoded, normalize_password(value))
-    except (VerificationError, InvalidHashError):
-        return False
+    with password_processing():
+        try:
+            return password_hasher.verify(encoded, normalize_password(value))
+        except (VerificationError, InvalidHashError):
+            return False

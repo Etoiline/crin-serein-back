@@ -409,3 +409,57 @@ def test_erasure_registry_prevents_restoring_deleted_uuid(
     with Session(database_engine) as database:
         assert database.get(User, carnet) is None
         assert database.scalar(select(func.count()).select_from(User)) == 1
+
+
+@pytest.mark.parametrize("action", ["notice", "reminder", "purge"])
+def test_waiting_deletions_do_not_starve_due_actions(
+    database_engine: Engine, settings: Settings, mailbox: Mailbox, action: str
+) -> None:
+    """Cent comptes déjà avertis ne doivent pas occuper le lot sans travail à faire."""
+    instant = now_utc()
+    with Session(database_engine) as database:
+        database.add_all(
+            User(
+                email=f"deja-averti-{index}@example.com",
+                created_at=instant - timedelta(days=30),
+                is_active=False,
+                deletion_requested_at=instant - timedelta(days=6, hours=1),
+                deletion_scheduled_at=instant + timedelta(hours=23),
+                deletion_notice_sent_at=instant - timedelta(days=6, hours=1),
+                deletion_reminder_sent_at=instant - timedelta(hours=1),
+            )
+            for index in range(100)
+        )
+        due = User(
+            email="action-due@example.com",
+            created_at=instant - timedelta(days=30),
+            is_active=False,
+            deletion_requested_at=instant - timedelta(days=7),
+            deletion_scheduled_at=instant + timedelta(days=7)
+            if action == "notice"
+            else instant + timedelta(hours=24)
+            if action == "reminder"
+            else instant,
+            deletion_notice_sent_at=None if action == "notice" else instant - timedelta(days=6),
+            deletion_reminder_sent_at=instant - timedelta(hours=24) if action == "purge" else None,
+        )
+        database.add(due)
+        database.commit()
+        identity = due.id
+    assert process_account_deletions(database_engine, settings, mailbox, instant) == 1
+    assert len(mailbox.messages) == (0 if action == "purge" else 1)
+    with Session(database_engine) as database:
+        saved = database.get(User, identity)
+        if action == "purge":
+            assert saved is None
+            assert database.get(AccountErasure, identity) is not None
+        else:
+            assert saved is not None and saved.deletion_notice_sent_at is not None
+            if action == "reminder":
+                assert saved.deletion_reminder_sent_at is not None
+    assert (
+        process_account_deletions(
+            database_engine, settings, mailbox, instant + timedelta(minutes=1)
+        )
+        == 0
+    )

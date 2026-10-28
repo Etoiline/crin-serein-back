@@ -7,6 +7,7 @@ from decimal import Decimal
 from uuid import NAMESPACE_URL, uuid5
 from zoneinfo import ZoneInfo
 
+from fastapi import HTTPException
 from sqlalchemy import Engine, delete, select
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -14,7 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from crin_serein.auth.models import User
-from crin_serein.auth.security import as_utc, now_utc, password_hasher
+from crin_serein.auth.security import as_utc, hash_password, now_utc
 from crin_serein.care.models import CareEvent, CareType
 from crin_serein.core.config import Settings
 from crin_serein.demo.access import DEMO_EMAIL, DEMO_PASSWORD
@@ -100,7 +101,7 @@ def seed_demo(
                 email=DEMO_EMAIL,
                 display_name="Camille (démo)",
                 role="user",
-                password_hash=password_hasher.hash(DEMO_PASSWORD),
+                password_hash=hash_password(DEMO_PASSWORD),
                 is_active=True,
                 email_verified_at=instant,
                 created_at=instant,
@@ -233,5 +234,7 @@ async def demo_loop(engine: Engine, settings: Settings, stopped: asyncio.Event) 
         except TimeoutError:
             try:
                 await asyncio.to_thread(seed_demo, engine, settings)
-            except (SQLAlchemyError, ValueError):
+            except (SQLAlchemyError, ValueError, HTTPException):
+                # Une place Argon2 occupée reporte aussi la restauration : la
+                # tâche périodique doit rester vivante pour le prochain passage.
                 logger.error("La restauration de démonstration a échoué ; nouvel essai à venir.")

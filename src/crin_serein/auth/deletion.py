@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Engine, delete, or_, select, update
+from sqlalchemy import Engine, and_, delete, or_, select, update
 from sqlalchemy.orm import Session
 
 from crin_serein.auth.email_templates import EmailContent
@@ -105,10 +105,19 @@ def process_account_deletions(
                     or_(User.deletion_retry_at.is_(None), User.deletion_retry_at <= instant),
                     or_(
                         User.deletion_notice_sent_at.is_(None),
-                        User.deletion_scheduled_at <= instant + REMINDER_DELAY,
+                        and_(
+                            User.deletion_reminder_sent_at.is_(None),
+                            User.deletion_scheduled_at <= instant + REMINDER_DELAY,
+                        ),
+                        and_(
+                            User.deletion_reminder_sent_at <= instant - REMINDER_DELAY,
+                            User.deletion_scheduled_at <= instant,
+                        ),
                     ),
                 )
                 .order_by(User.deletion_scheduled_at, User.id)
+                # Un compte déjà averti qui attend encore sa purge ne doit pas
+                # occuper les cent places au détriment d'une notification due.
                 .limit(100)
             )
         )

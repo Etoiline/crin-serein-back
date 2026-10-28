@@ -36,7 +36,7 @@ from crin_serein.auth.deletion import deletion_loop
 from crin_serein.auth.emails import EmailSender, SmtpEmailSender
 from crin_serein.core.config import Settings, get_settings
 from crin_serein.core.http import RequestBodyLimitMiddleware
-from crin_serein.db.session import create_database_engine
+from crin_serein.db.session import create_database_engine, create_rate_limit_engine
 from crin_serein.demo.access import require_demo_access
 from crin_serein.demo.seed import demo_loop, seed_demo
 
@@ -86,6 +86,7 @@ def create_app(
     """
     configuration = settings if settings is not None else get_settings()
     database_engine = engine if engine is not None else create_database_engine(configuration)
+    rate_limit_engine = create_rate_limit_engine(configuration, database_engine)
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
@@ -126,6 +127,8 @@ def create_app(
                 await worker
             if demo_worker is not None:
                 await demo_worker
+            if rate_limit_engine is not database_engine:
+                rate_limit_engine.dispose()
             database_engine.dispose()
 
     application = FastAPI(
@@ -139,6 +142,7 @@ def create_app(
         dependencies=[Depends(require_demo_access)],
     )
     application.state.database_engine = database_engine
+    application.state.rate_limit_engine = rate_limit_engine
     application.state.settings = configuration
     application.state.email_sender = (
         email_sender if email_sender is not None else SmtpEmailSender(configuration)

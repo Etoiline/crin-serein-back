@@ -18,6 +18,7 @@ from crin_serein.auth.security import now_utc
 from crin_serein.auth.services import auth_error, rate_allowed
 from crin_serein.care.models import CareEvent
 from crin_serein.core.config import Settings
+from crin_serein.db.session import get_rate_limit_engine
 from crin_serein.demo.models import DemoState
 from crin_serein.horses.models import Horse
 from crin_serein.reminders.models import CareReminder, GeneralCareReminder
@@ -48,7 +49,7 @@ def require_demo_writer(
     if settings.demo_mode:
         address = request.client.host if request.client else "unknown"
         if not rate_allowed(
-            request.app.state.database_engine,
+            get_rate_limit_engine(request),
             "demo:write:ip",
             address,
             settings.demo_write_limit,

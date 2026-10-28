@@ -25,6 +25,7 @@ from crin_serein.auth.models import (
 from crin_serein.auth.schemas import AuthView, UserView
 from crin_serein.auth.security import TOKEN_PATTERN, as_utc, new_token, token_digest
 from crin_serein.core.config import Settings
+from crin_serein.db.session import get_rate_limit_engine
 
 
 def auth_error(
@@ -74,6 +75,8 @@ def rate_allowed(
     # mais ces valeurs devinables ne deviennent pas anonymes par simple hachage.
     # Une transaction autonome conserve le décompte même si le mot de passe est
     # faux ou si la transaction principale annule plus tard ses changements.
+    # L'appelant fournit le pool réservé aux quotas : conserver leur commit
+    # indépendant ne doit jamais attendre une deuxième connexion du pool métier.
     with Session(engine) as counters:
         counters.execute(delete(AuthRateLimit).where(AuthRateLimit.expires_at <= now))
         attempts = counters.execute(counted).scalar_one()
@@ -91,7 +94,7 @@ def limit_ip(request: Request, action: str, maximum: int, seconds: int, now: dat
     """
     address = request.client.host if request.client else "unknown"
     if not rate_allowed(
-        request.app.state.database_engine, f"{action}:ip", address, maximum, seconds, now
+        get_rate_limit_engine(request), f"{action}:ip", address, maximum, seconds, now
     ):
         raise auth_error(429, "rate_limited", "Trop de tentatives. Réessayez plus tard.", seconds)
 

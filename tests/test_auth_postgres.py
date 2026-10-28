@@ -16,7 +16,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, delete, select
+from sqlalchemy import Engine, create_engine, delete, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -25,7 +25,7 @@ from crin_serein.auth.models import AuthRateLimit, AuthSession, User
 from crin_serein.auth.security import now_utc, token_digest
 from crin_serein.auth.services import rate_allowed, revoke_account_access
 from crin_serein.core.config import Settings
-from crin_serein.db.session import create_database_engine
+from crin_serein.db.session import create_database_engine, create_rate_limit_engine
 from crin_serein.main import create_app
 from tests.auth_support import (
     OTHER_PASSWORD,
@@ -138,6 +138,37 @@ def test_counter_is_atomic_across_workers(pg_engine: Engine) -> None:
         with Session(pg_engine) as database:
             database.execute(
                 delete(AuthRateLimit).where(AuthRateLimit.key == token_digest(f"race:{label}"))
+            )
+            database.commit()
+
+
+def test_counter_progresses_with_all_business_connections_retained(pg_engine: Engine) -> None:
+    """Un quota garde son commit autonome même si le pool métier PostgreSQL est plein."""
+    settings = Settings(_env_file=None)
+    business = create_engine(
+        pg_engine.url,
+        pool_size=1,
+        max_overflow=0,
+        pool_timeout=0.1,
+        connect_args=settings.database_connect_args,
+    )
+    counters = create_rate_limit_engine(settings, business)
+    label = uuid4().hex
+    try:
+        with business.connect() as retained:
+            retained.execute(text("SELECT 1"))
+            assert rate_allowed(counters, "full-pool", label, 1, 60, now_utc())
+            assert not rate_allowed(counters, "full-pool", label, 1, 60, now_utc())
+            retained.rollback()
+        with Session(pg_engine) as database:
+            saved = database.get(AuthRateLimit, token_digest(f"full-pool:{label}"))
+            assert saved is not None and saved.attempts == 2
+    finally:
+        counters.dispose()
+        business.dispose()
+        with Session(pg_engine) as database:
+            database.execute(
+                delete(AuthRateLimit).where(AuthRateLimit.key == token_digest(f"full-pool:{label}"))
             )
             database.commit()
 

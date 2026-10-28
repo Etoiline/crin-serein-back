@@ -11,7 +11,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
-from threading import Barrier
+from threading import Barrier, Event
 from uuid import uuid4
 
 import pytest
@@ -20,15 +20,16 @@ from sqlalchemy import Engine, create_engine, delete, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from crin_serein.api import account_security
+from crin_serein.api import account_security, auth
 from crin_serein.auth.models import AuthRateLimit, AuthSession, User
-from crin_serein.auth.security import now_utc, token_digest
+from crin_serein.auth.security import hash_password, now_utc, token_digest, verify_password
 from crin_serein.auth.services import rate_allowed, revoke_account_access
 from crin_serein.core.config import Settings
 from crin_serein.db.session import create_database_engine, create_rate_limit_engine
 from crin_serein.main import create_app
 from tests.auth_support import (
     OTHER_PASSWORD,
+    PASSWORD,
     Mailbox,
     csrf_headers,
     login,
@@ -64,6 +65,85 @@ def pg_engine() -> Iterator[Engine]:
         yield engine
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize("changed", ["password", "email", "inactive"])
+def test_login_rechecks_credentials_after_concurrent_account_changes(
+    pg_engine: Engine, monkeypatch: pytest.MonkeyPatch, changed: str
+) -> None:
+    """Une preuve vérifiée avant une modification de compte ne crée jamais un accès ancien."""
+    label = uuid4().hex
+    email = f"login-proof-{label}@example.com"
+    new_email = f"login-new-{label}@example.com"
+    replacement = hash_password(OTHER_PASSWORD)
+    settings = Settings(_env_file=None)
+    application = create_app(settings, pg_engine, Mailbox())
+    now = now_utc()
+    user_id = uuid4()
+    with Session(pg_engine) as database:
+        database.add(
+            User(
+                id=user_id,
+                email=email,
+                password_hash=hash_password(PASSWORD),
+                is_active=True,
+                email_verified_at=now,
+                created_at=now,
+            )
+        )
+        database.commit()
+    verified, release = Event(), Event()
+
+    def paused_verification(password: str, encoded: str) -> bool:
+        """Laisser une transaction concurrente confirmer son changement après la comparaison."""
+        valid = verify_password(password, encoded)
+        verified.set()
+        assert release.wait(timeout=15)
+        return valid
+
+    with TestClient(
+        application, client=(label, 50000), headers={"Origin": settings.public_web_url}
+    ) as client:
+        headers = csrf_headers(client)
+        try:
+            monkeypatch.setattr(auth, "verify_password", paused_verification)
+            with ThreadPoolExecutor(max_workers=1) as workers:
+                pending = workers.submit(
+                    client.post,
+                    "/auth/login",
+                    json={"email": email, "password": PASSWORD},
+                    headers=headers,
+                )
+                try:
+                    assert verified.wait(timeout=10)
+                    with Session(pg_engine) as database:
+                        user = database.scalar(
+                            select(User).where(User.id == user_id).with_for_update(nowait=True)
+                        )
+                        assert user is not None
+                        if changed == "password":
+                            user.password_hash = replacement
+                        elif changed == "email":
+                            user.email = new_email
+                        else:
+                            user.is_active = False
+                        database.commit()
+                finally:
+                    release.set()
+                result = pending.result(timeout=10)
+            assert result.status_code == 401
+            assert result.json()["error"]["code"] == "invalid_credentials"
+            assert client.get("/auth/me").status_code == 401
+        finally:
+            with Session(pg_engine) as database:
+                database.execute(delete(User).where(User.id == user_id))
+                database.execute(
+                    delete(AuthSession).where(
+                        AuthSession.token_hash
+                        == token_digest(client.cookies[settings.auth_cookie_name])
+                    )
+                )
+                database.commit()
 
 
 def test_real_database_flows_and_constraints(pg_engine: Engine) -> None:

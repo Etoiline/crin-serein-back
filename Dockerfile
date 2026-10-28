@@ -31,8 +31,8 @@ USER app
 
 EXPOSE 8000
 
-# Le service migrations applique le schéma avant le démarrage ; l'API garde son compte limité.
-CMD ["uvicorn", "crin_serein.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+# Le service migrations applique le schéma ; borner aussi les connexions HTTP simultanées.
+CMD ["uvicorn", "crin_serein.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--limit-concurrency", "64"]
 
 FROM runtime AS development
 

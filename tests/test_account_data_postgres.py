@@ -142,6 +142,113 @@ def test_export_uses_one_postgres_snapshot(
             assert data["soins"][0]["price"] == "0.10"
 
 
+def test_slow_export_does_not_block_other_account_logins(
+    account_case: tuple[Engine, Settings, UUID, UUID, str],
+) -> None:
+    """Un export garde son verrou privé sans réserver Argon2 ni faire attendre les connexions."""
+    engine, settings, user_id, _horse_id, email = account_case
+    other_id = uuid4()
+    other_email = f"other-login-{other_id.hex}@example.com"
+    now = now_utc()
+    with Session(engine) as database:
+        user = database.get(User, user_id)
+        assert user is not None
+        database.add(
+            User(
+                id=other_id,
+                email=other_email,
+                password_hash=user.password_hash,
+                is_active=True,
+                email_verified_at=now,
+                created_at=now,
+            )
+        )
+        database.commit()
+    reading, release = Event(), Event()
+    original_records = data_export.records
+
+    def paused_records(
+        values: Iterator[object], fields: tuple[str, ...]
+    ) -> list[dict[str, object]]:
+        """Suspendre la génération réelle de l'archive en gardant son instantané SQL."""
+        rows = original_records(values, fields)
+        if fields is data_export.HORSE_FIELDS:
+            reading.set()
+            assert release.wait(timeout=15)
+        return rows
+
+    application = create_app(settings, engine, Mailbox())
+    try:
+        with (
+            TestClient(
+                application,
+                client=(uuid4().hex, 50000),
+                headers={"Origin": settings.public_web_url},
+            ) as exporter,
+            TestClient(
+                application,
+                client=(uuid4().hex, 50001),
+                headers={"Origin": settings.public_web_url},
+            ) as same,
+            TestClient(
+                application,
+                client=(uuid4().hex, 50002),
+                headers={"Origin": settings.public_web_url},
+            ) as other,
+        ):
+            assert login(exporter, email).status_code == 200
+            export_headers, same_headers, other_headers = (
+                csrf_headers(client) for client in (exporter, same, other)
+            )
+            with (
+                patch("crin_serein.auth.data_export.records", paused_records),
+                ThreadPoolExecutor(max_workers=2) as workers,
+            ):
+                pending_export = workers.submit(
+                    exporter.post,
+                    "/auth/data-export",
+                    json={"current_password": PASSWORD},
+                    headers=export_headers,
+                )
+                try:
+                    assert reading.wait(timeout=10)
+                    pending_login = workers.submit(
+                        same.post,
+                        "/auth/login",
+                        json={"email": email, "password": PASSWORD},
+                        headers=same_headers,
+                    )
+                    # NOWAIT doit répondre alors que l'export reste suspendu.
+                    refused = pending_login.result(timeout=5)
+                    assert refused.status_code == 503
+                    assert refused.json()["error"]["code"] == "account_busy"
+                    assert refused.headers["retry-after"] == "1"
+                    assert (
+                        other.post(
+                            "/auth/login",
+                            json={"email": other_email, "password": PASSWORD},
+                            headers=other_headers,
+                        ).status_code
+                        == 200
+                    )
+                    # Sans preuve correcte, le verrou ne révèle pas l'état du compte.
+                    invalid = same.post(
+                        "/auth/login",
+                        json={"email": email, "password": "incorrect"},
+                        headers=same_headers,
+                    )
+                    assert invalid.status_code == 401
+                    assert invalid.json()["error"]["code"] == "invalid_credentials"
+                finally:
+                    release.set()
+                assert pending_export.result(timeout=10).status_code == 200
+            assert login(same, email).status_code == 200
+    finally:
+        with Session(engine) as database:
+            erase_account(database, other_id)
+            database.commit()
+
+
 def test_workers_do_not_duplicate_a_reminder_and_purge_references(
     account_case: tuple[Engine, Settings, UUID, UUID, str],
 ) -> None:

@@ -25,6 +25,9 @@ services:
       - 0.0.0.0
       - --port
       - "8000"
+      # Exercer aussi la borne de transports utilisée par les entrées de production.
+      - --limit-concurrency
+      - "64"
 
   database-tests:
     image: ${COMPOSE_PROJECT_NAME}-development:ci

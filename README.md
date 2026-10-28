@@ -162,6 +162,13 @@ dans une file de threads. Le refus annule la mutation et laisse les liens email
 réutilisables ; la saisie du formulaire reste disponible pour réessayer.
 La connexion réserve cette capacité avant de rechercher le compte : une adresse
 connue et une adresse inconnue reçoivent le même refus lorsqu'elle est occupée.
+Cette première lecture ne verrouille pas le compte. Après la comparaison et un
+éventuel rehachage, Argon2 est libéré avant la relecture SQL avec `FOR UPDATE NOWAIT`.
+Si un export ou une autre transaction verrouille ce compte, la connexion retourne
+**503** `account_busy` avec `Retry-After: 1`, sans retenir les autres connexions.
+L'email, l'activité et l'empreinte sont recontrôlés sous verrou : une modification
+concurrente rend la preuve ancienne inutilisable. L'export conserve son instantané
+cohérent et ses contrôles privés ; le formulaire de connexion permet de réessayer.
 
 Les actions privées permettent le changement du mot de passe et de l'email après
 vérification du mot de passe actuel. Le nouvel email exige les preuves des deux
@@ -300,6 +307,21 @@ octets. Ce plafond laisse passer une photo de 5 Mio encodée en base64 avec les
 champs de sa fiche. L'API vérifie la taille annoncée puis compte les octets reçus,
 y compris sans `Content-Length` ou avec une longueur incorrecte. Un dépassement
 retourne **413** avant le parseur JSON et les dépendances SQL ou d'authentification.
+
+Les corps de toutes les requêtes partagent un budget de **32 Mio d'octets utiles**
+par processus, conservé jusqu'à la fin de leur traitement. Une allocation qui
+dépasserait ce budget est refusée immédiatement par **503** `request_processing_busy`
+avec `Retry-After: 1`. Les petits corps utilisent la capacité restante et les
+lectures sans corps ne consomment pas ce budget. Déconnexion, erreur et annulation
+libèrent les octets réservés. Ce budget borne les corps bruts, pas la mémoire totale
+du processus : JSON, réponses, photos et Argon2 ont leurs propres allocations.
+
+Un délai total de **30 secondes** s'applique à la réception, même si des fragments
+continuent d'arriver ; son dépassement donne **408** `request_body_timeout`.
+Caddy applique également ce délai, avec 10 secondes pour les en-têtes. Les entrées
+Uvicorn Docker et Railway limitent connexions et tâches HTTP à **64** ; le backlog
+de la socket ne remplace pas cette borne. Les formulaires conservent leur saisie
+après ces refus temporaires.
 
 Le décodage et le réencodage des photos ont lieu dans le thread de la route,
 après les contrôles d'accès. **Une seule conversion par processus** est autorisée.

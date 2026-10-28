@@ -27,6 +27,8 @@ def main() -> None:
             host="::",
             port=port,
             proxy_headers=False,
+            # Borner aussi les transports et les tâches sans corps HTTP en mémoire.
+            limit_concurrency=64,
         )
         uvicorn.Server(configuration).run(sockets=[listener])
 

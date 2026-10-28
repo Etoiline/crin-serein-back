@@ -147,7 +147,8 @@ services:
       - ./scripts:/app/scripts:ro
       - ./pyproject.toml:/app/pyproject.toml:ro
       - ./.env.example:/app/.env.example:ro
-    command: ["uvicorn", "crin_serein.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "/app/src"]
+    # Conserver la borne de connexions du serveur de production pendant le développement.
+    command: ["uvicorn", "crin_serein.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--limit-concurrency", "64", "--reload", "--reload-dir", "/app/src"]
     networks:
       - api
       - database

@@ -11,6 +11,31 @@ from starlette.types import Message, Receive, Scope, Send
 from crin_serein.core.http import MAX_REQUEST_BODY_BYTES, RequestBodyLimitMiddleware
 
 
+async def exchange(middleware: RequestBodyLimitMiddleware, receive: Receive) -> list[Message]:
+    """Capturer un échange pour exercer plusieurs demandes sur le même budget."""
+    sent: list[Message] = []
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    await middleware({"type": "http", "headers": []}, receive, send)
+    return sent
+
+
+def completed_body(body: bytes) -> Receive:
+    """Fournir un corps complet puis la déconnexion du transport simulé."""
+    delivered = False
+
+    async def receive() -> Message:
+        nonlocal delivered
+        if delivered:
+            return {"type": "http.disconnect"}
+        delivered = True
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    return receive
+
+
 def send_chunks(
     chunks: list[bytes], headers: list[tuple[bytes, bytes]]
 ) -> tuple[list[Message], bytes, int]:
@@ -126,3 +151,136 @@ def test_api_rejects_before_json_csrf_and_database(
     assert response.json()["error"]["code"] == "request_too_large"
     assert response.headers["Cache-Control"] == "no-store"
     assert response.headers["X-Content-Type-Options"] == "nosniff"
+
+
+def test_body_budget_is_shared_during_reading_and_application_processing() -> None:
+    """Refuser le cumul excessif, laisser passer les petits corps et libérer après réponse."""
+
+    async def scenario() -> None:
+        reading, processing = asyncio.Event(), asyncio.Event()
+        finish_reading, finish_processing = asyncio.Event(), asyncio.Event()
+        fragments = 0
+
+        async def incomplete() -> Message:
+            """Retenir six octets, puis terminer à huit seulement sur signal."""
+            nonlocal fragments
+            fragments += 1
+            if fragments == 1:
+                return {"type": "http.request", "body": b"123456", "more_body": True}
+            reading.set()
+            await finish_reading.wait()
+            return {"type": "http.request", "body": b"78", "more_body": False}
+
+        async def downstream(scope: Scope, receive: Receive, send: Send) -> None:
+            """Conserver aussi le corps complet pendant une réponse différée."""
+            message = await receive()
+            if message.get("body") == b"12345678":
+                processing.set()
+                await finish_processing.wait()
+            await Response(status_code=204)(scope, receive, send)
+
+        middleware = RequestBodyLimitMiddleware(downstream, max_body_bytes=8, max_buffered_bytes=8)
+        first = asyncio.create_task(exchange(middleware, incomplete))
+        try:
+            await asyncio.wait_for(reading.wait(), 5)
+            # Une petite demande utilise les deux octets encore disponibles.
+            assert (await exchange(middleware, completed_body(b"ok")))[0]["status"] == 204
+            refused = await exchange(middleware, completed_body(b"abc"))
+            assert refused[0]["status"] == 503
+            assert (b"retry-after", b"1") in refused[0]["headers"]
+            assert b"request_processing_busy" in refused[1]["body"]
+            # Une lecture sans corps ne consomme aucun budget réservé aux envois.
+            assert (await exchange(middleware, completed_body(b"")))[0]["status"] == 204
+            finish_reading.set()
+            await asyncio.wait_for(processing.wait(), 5)
+            assert (await exchange(middleware, completed_body(b"x")))[0]["status"] == 503
+        finally:
+            finish_reading.set()
+            finish_processing.set()
+            assert (await first)[0]["status"] == 204
+        assert (await exchange(middleware, completed_body(b"12345678")))[0]["status"] == 204
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("drip", [False, True], ids=["stalled", "drip"])
+def test_total_upload_timeout_releases_the_body_budget(drip: bool) -> None:
+    """Les petits fragments ne renouvellent pas le délai ; une reprise reste possible."""
+
+    async def scenario() -> None:
+        fragments = 0
+
+        async def slow() -> Message:
+            nonlocal fragments
+            if fragments:
+                if drip:
+                    await asyncio.sleep(0.01)
+                else:
+                    await asyncio.Event().wait()
+            fragments += 1
+            return {"type": "http.request", "body": b"x", "more_body": True}
+
+        async def downstream(scope: Scope, receive: Receive, send: Send) -> None:
+            await Response(status_code=204)(scope, receive, send)
+
+        middleware = RequestBodyLimitMiddleware(
+            downstream, max_body_bytes=8, max_buffered_bytes=8, body_timeout_seconds=0.025
+        )
+        refused = await exchange(middleware, slow)
+        assert refused[0]["status"] == 408
+        assert b"request_body_timeout" in refused[1]["body"]
+        assert (await exchange(middleware, completed_body(b"12345678")))[0]["status"] == 204
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("failure", ["disconnect", "oversize", "cancel", "application"])
+def test_failed_requests_always_release_the_shared_budget(failure: str) -> None:
+    """Une déconnexion, une erreur ou une annulation ne réserve jamais des octets perdus."""
+
+    async def scenario() -> None:
+        ready = asyncio.Event()
+        fragments = 0
+        fail_application = failure == "application"
+
+        async def receive() -> Message:
+            nonlocal fragments
+            fragments += 1
+            if fragments == 1:
+                return {
+                    "type": "http.request",
+                    "body": b"12345678",
+                    "more_body": failure != "application",
+                }
+            ready.set()
+            if failure == "cancel":
+                await asyncio.Event().wait()
+            if failure == "oversize":
+                return {"type": "http.request", "body": b"9", "more_body": False}
+            return {"type": "http.disconnect"}
+
+        async def downstream(scope: Scope, incoming: Receive, send: Send) -> None:
+            if fail_application:
+                raise RuntimeError("Échec applicatif simulé")
+            await Response(status_code=204)(scope, incoming, send)
+
+        middleware = RequestBodyLimitMiddleware(downstream, max_body_bytes=8, max_buffered_bytes=8)
+        request = asyncio.create_task(exchange(middleware, receive))
+        if failure == "cancel":
+            await asyncio.wait_for(ready.wait(), 5)
+            request.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await request
+        elif failure == "application":
+            with pytest.raises(RuntimeError, match="Échec applicatif simulé"):
+                await request
+        else:
+            sent = await request
+            if failure == "oversize":
+                assert sent[0]["status"] == 413
+            else:
+                assert sent == []
+        fail_application = False
+        assert (await exchange(middleware, completed_body(b"12345678")))[0]["status"] == 204
+
+    asyncio.run(scenario())

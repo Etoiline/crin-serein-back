@@ -13,6 +13,7 @@ from fastapi import APIRouter, BackgroundTasks, Request, Response
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.exc import OperationalError
 
 from crin_serein.auth.dependencies import AuthSettings, CsrfSession, CurrentUser, Database
 from crin_serein.auth.email_templates import EmailAction, EmailContent
@@ -348,13 +349,13 @@ def login(
         get_rate_limit_engine(request), "login:email", payload.email, 10, 900, now
     ):
         raise auth_error(429, "rate_limited", "Trop de tentatives. Réessayez plus tard.", 900)
-    # Réserver avant toute lecture/verrou de compte garde le refus de capacité
+    failure = auth_error(401, "invalid_credentials", "Adresse email ou mot de passe incorrect.")
+    # Réserver avant la lecture du compte garde le refus de capacité
     # indépendant de l'existence de l'adresse. Les quotas sont déjà confirmés.
     with password_processing():
-        # Le verrou sérialise cette connexion avec une récupération. Si celle-ci
-        # change d'abord le mot de passe, l'ancienne saisie échoue ; dans l'ordre
-        # inverse, la récupération révoquera aussi la session créée ici.
-        user = database.scalar(select(User).where(User.email == payload.email).with_for_update())
+        # Une lecture MVCC sans verrou n'attend pas un export ni un envoi SMTP.
+        # La preuve sera recontrôlée sous verrou après libération de la capacité.
+        user = database.scalar(select(User).where(User.email == payload.email))
         # Une empreinte provisoire d'un ancien compte en attente reste inutilisable.
         encoded = (
             user.password_hash
@@ -372,15 +373,48 @@ def login(
             or user.email_verified_at is None
             or user.password_hash is None
         ):
-            raise auth_error(401, "invalid_credentials", "Adresse email ou mot de passe incorrect.")
+            raise failure
+        user_id = user.id
         # Faire évoluer les paramètres au succès, dans la même réservation Argon2.
-        if password_hasher.check_needs_rehash(user.password_hash):
-            user.password_hash = hash_password(payload.password.get_secret_value())
-        current = create_session(
-            database, settings, response, now, user, payload.remember_me, csrf_session
+        replacement_hash = (
+            hash_password(payload.password.get_secret_value())
+            if password_hasher.check_needs_rehash(encoded)
+            else None
         )
-        database.commit()
-        return auth_view(user, current, database)
+
+    try:
+        # NOWAIT ne laisse pas non plus s'accumuler des connexions SQL et threads
+        # derrière le même compte. Ce refus n'arrive qu'après preuve du mot de passe.
+        user = database.scalar(
+            select(User)
+            .where(User.id == user_id)
+            .execution_options(populate_existing=True)
+            .with_for_update(nowait=True)
+        )
+    except OperationalError as error:
+        if getattr(error.orig, "sqlstate", None) != "55P03":
+            raise
+        database.rollback()
+        raise auth_error(
+            503, "account_busy", "Une opération est en cours sur ce compte. Réessayez.", 1
+        ) from None
+    # Le compte peut avoir changé pendant Argon2 : une récupération, une fermeture
+    # ou un changement d'email ne doit jamais être annulé par une preuve devenue ancienne.
+    if (
+        user is None
+        or user.email != payload.email
+        or not user.is_active
+        or user.email_verified_at is None
+        or user.password_hash != encoded
+    ):
+        raise failure
+    if replacement_hash is not None:
+        user.password_hash = replacement_hash
+    current = create_session(
+        database, settings, response, now_utc(), user, payload.remember_me, csrf_session
+    )
+    database.commit()
+    return auth_view(user, current, database)
 
 
 @router.get("/me", response_model=AuthView)

@@ -134,9 +134,9 @@ def validate_new_password(value: str, email: str | None = None) -> str:
 def password_processing() -> Iterator[None]:
     """Réserver Argon2 dans un traitement synchrone, avec réentrée du même thread.
 
-    La connexion réserve avant la lecture du compte, afin qu'un refus de capacité
-    ne distingue pas une adresse existante d'une adresse inconnue. Ses calculs
-    imbriqués réutilisent cette place, sans autoriser un autre thread à entrer.
+    La connexion réserve avant une lecture sans verrou du compte, afin qu'un refus
+    ne distingue pas une adresse existante d'une adresse inconnue. Elle libère la
+    place avant ses écritures SQL. Ses calculs imbriqués réutilisent la réservation.
     """
     if getattr(_password_reservation, "active", False):
         yield

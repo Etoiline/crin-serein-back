@@ -2,6 +2,10 @@
 
 Les rappels déjà enregistrés gardent leur date et leur fréquence. Une règle
 automatique unique par cheval et type conserve uniquement ses paramètres.
+
+L'index unique partiel vise seulement les règles automatiques et laisse plusieurs
+échéances ponctuelles possibles. Le downgrade refuse les règles automatiques et
+annuelles, car l'ancien schéma ne peut pas les représenter fidèlement.
 """
 
 import sqlalchemy as sa

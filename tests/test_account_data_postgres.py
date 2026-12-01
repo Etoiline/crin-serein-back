@@ -1,4 +1,9 @@
-"""Vérifier instantané d'export et coordination des traitements sur PostgreSQL jetable."""
+"""Vérifier instantané d'export et coordination des traitements sur PostgreSQL jetable.
+
+Les transactions concurrentes vérifient la cohérence de l'instantané, l'absence de
+blocage des connexions d'un autre compte et la coordination des workers. Ces propriétés
+ne peuvent pas être déduites des seuls scénarios SQLite.
+"""
 
 import io
 import json

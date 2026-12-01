@@ -1,5 +1,9 @@
 # Compléter compose.yaml uniquement dans la copie temporaire créée par scripts/verify_ci.py.
 # Les images, réseaux et volumes portent le nom unique du projet fourni avec --project-name.
+#
+# Les balises !reset retirent les montages et ports hérités au lieu de les fusionner. La
+# CI exerce ainsi les fichiers réellement embarqués dans les images et reste
+# indépendante du serveur local ou d'un port déjà occupé sur l'hôte.
 services:
   db:
     image: ${COMPOSE_PROJECT_NAME}-postgres:ci

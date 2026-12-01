@@ -2,6 +2,11 @@
 # Ce complément n'est jamais utilisé par les essais locaux, qui passent par Mailpit.
 # SMTP_HOST et SMTP_USERNAME sont exigés pour éviter un démarrage avec une cible
 # implicite. Le code vérifie TLS avant login ; aucun repli non chiffré n'est prévu.
+#
+# L'overlay concerne seulement le transport sortant de l'API : il n'ajoute pas de boîte
+# de réception locale. Les paramètres publics du fournisseur et le fichier de mot de
+# passe restent séparés pour conserver la même frontière de secrets que les autres
+# services.
 services:
   api:
     environment:

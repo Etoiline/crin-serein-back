@@ -2,6 +2,10 @@
 
 Le responsable reste celui du cheval. La base supprime ses rappels avec sa fiche
 et protège le catalogue commun ; une fréquence doit toujours préciser son unité.
+
+Une règle automatique conserve une fréquence et laisse sa date dérivée à la lecture. Les
+contraintes d'unicité empêchent les règles spécifiques concurrentes d'un même couple
+cheval/type, et les réglages généraux appartiennent directement au responsable.
 """
 
 from datetime import date, datetime

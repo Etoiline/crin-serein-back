@@ -4,6 +4,10 @@ Le même contrat permet un transport SMTP et une boîte fictive injectée dans l
 tests. En développement, Mailpit capture les messages localement. Le transport
 réel exige STARTTLS avec vérification du certificat avant toute authentification.
 Ce module ne stocke pas les messages et ne constitue pas une file persistante.
+
+Une erreur de transport est traduite sans recopier identifiants, destinataires ou liens
+dans les journaux. Les reprises persistantes nécessaires à la suppression de compte
+appartiennent à deletion.py, au-dessus de cette couche de remise.
 """
 
 import logging

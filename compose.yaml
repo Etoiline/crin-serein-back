@@ -3,6 +3,11 @@
 # La liaison SQL utilise TLS vérifié sur un réseau interne ; les mots de passe
 # sont montés uniquement dans les services qui en ont besoin. Les overlays ajoutent
 # explicitement une boîte email locale, un fournisseur SMTP ou la pile CI isolée.
+#
+# Les dépendances conditionnelles attendent la réussite des tâches ponctuelles, pas
+# seulement la création de leurs conteneurs. Le profil tools réserve initialisation et
+# tests SQL aux commandes explicites ; aucun de ces outils n'est un serveur
+# supplémentaire à ouvrir aux visiteurs.
 name: crin-serein
 
 services:

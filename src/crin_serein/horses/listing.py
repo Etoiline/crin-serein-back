@@ -1,4 +1,9 @@
-"""Filtrer et paginer les fiches du responsable avant leur chargement en mémoire."""
+"""Filtrer et paginer les fiches du responsable avant leur chargement en mémoire.
+
+all_total compte le carnet avant filtres, tandis que total décrit la sélection affichée.
+L'UUID départage les noms identiques pour stabiliser les pages ; les options lisent
+seulement nom et identifiant sans reprendre les filtres de la liste.
+"""
 
 from typing import Literal
 from uuid import UUID

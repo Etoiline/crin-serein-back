@@ -3,6 +3,10 @@
 Les données portent un UUID propre à l'essai et le transport email reste fictif.
 Le nettoyage vise seulement ces comptes et leurs fiches, jamais les autres lignes.
 La pile CI neuve vérifie également le retour et la remontée de la migration.
+
+Le parcours utilise les contraintes et la cascade des tables migrées plutôt qu'un schéma
+recréé depuis les modèles courants. Les vérifications de migration complètent ainsi les
+contrats HTTP exécutés sur une base en mémoire.
 """
 
 import os

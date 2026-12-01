@@ -3,6 +3,10 @@
 Les données et le verrou appartiennent à la pile CI jetable. Les scénarios gardent
 une première écriture ouverte pour vérifier l'attente et le recomptage du second
 worker, avec le rôle SQL limité réellement utilisé par l'API.
+
+La seconde transaction doit attendre puis recompter après la première écriture
+confirmée. Les plafonds portent sur le résultat partagé en base, et non sur deux
+lectures initiales qui verraient simultanément la même place disponible.
 """
 
 import os

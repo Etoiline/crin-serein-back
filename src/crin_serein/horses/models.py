@@ -4,6 +4,10 @@ Le responsable est une identité de compte stable, jamais une adresse email. Deu
 colonnes de naissance exclusives préservent la précision réellement connue : une
 année seule ne devient pas une date fictive. Les soins référencent leur cheval
 avec une cascade SQL afin d'être retirés lors de sa suppression explicite.
+
+La photo et son identifiant de version forment une paire cohérente : l'une ne doit pas
+exister sans l'autre. Le stockage privé suit ainsi les sauvegardes et suppressions de la
+fiche, et les vues publiques sélectionnent explicitement les informations exposées.
 """
 
 from datetime import date, datetime

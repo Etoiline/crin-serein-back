@@ -1,4 +1,8 @@
 # Environnements Python propres à la machine et caches de développement.
+#
+# Ces exclusions couvrent les fichiers non suivis, pas ceux déjà présents dans
+# l'historique Git. L'exception .env.example permet de partager les noms de réglages
+# sans versionner les valeurs privées réellement utilisées par la machine.
 .venv/
 venv/
 __pycache__/

@@ -1,4 +1,8 @@
 # Compléter l'image officielle avec TLS obligatoire et une authentification SCRAM.
+#
+# L'entrypoint copie les certificats montés avec les permissions PostgreSQL avant de
+# déléguer au démarrage officiel. Le fichier pg_hba.conf distingue les sockets internes
+# des accès réseau, qui exigent à la fois TLS et un mot de passe SCRAM.
 FROM postgres:18
 
 COPY docker/postgres/entrypoint.sh /usr/local/bin/crin-serein-postgres.sh

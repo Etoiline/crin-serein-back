@@ -1,4 +1,9 @@
-"""Contrôler les secrets par processus, les certificats générés et le relais d'IP authentifié."""
+"""Contrôler les secrets par processus, les certificats générés et le relais d'IP authentifié.
+
+Les variables générées sont analysées sans afficher leurs secrets. Le relais d'adresse
+IP n'est accepté qu'avec sa preuve dédiée ; les identifiants de migration doivent
+disparaître de l'environnement du processus HTTP.
+"""
 
 import base64
 from pathlib import Path

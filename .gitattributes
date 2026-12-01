@@ -1,4 +1,8 @@
 # Garder des fins de ligne LF pour les fichiers partagés entre Windows et Docker Linux.
+#
+# La normalisation concerne le contenu texte suivi par Git, notamment les scripts
+# exécutés dans les conteneurs. Les commandes Windows gardent explicitement CRLF ; les
+# images et autres données binaires ne sont pas forcées en texte.
 * text=auto eol=lf
 *.bat text eol=crlf
 *.cmd text eol=crlf

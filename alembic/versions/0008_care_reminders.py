@@ -2,6 +2,10 @@
 
 Les fréquences utilisent un nombre entier et une unité, présents ou absents
 ensemble. La suppression du cheval retire ses rappels dans la même transaction.
+
+Le rappel porte sa propre échéance, sans devenir une ligne de soin réalisé. Les
+contraintes rendent indivisible le couple nombre/unité d'une fréquence, afin qu'une
+écriture hors API ne crée pas de réglage partiel.
 """
 
 import sqlalchemy as sa

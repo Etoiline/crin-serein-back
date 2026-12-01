@@ -2,6 +2,10 @@
 
 Les barrières imposent les courses observées pendant l'audit. La base SQLite sur
 fichier utilise de vrais pools bornés ; aucun secret ni serveur local n'est repris.
+
+Les scénarios saturent volontairement les pools et le calcul des mots de passe, puis
+vérifient leur libération. Un refus de capacité doit rester réessayable sans expirer le
+navigateur ni consommer le lien de création du mot de passe.
 """
 
 from concurrent.futures import ThreadPoolExecutor

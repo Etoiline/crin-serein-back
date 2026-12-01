@@ -3,6 +3,11 @@
 Le traitement n'utilise pas de minuteur par compte : les échéances persistent
 dans PostgreSQL. Les verrous coordonnent plusieurs workers et l'annulation admin.
 Une panne de remise du rappel reporte la purge pour laisser au moins 24 heures.
+
+Les durées de fermeture, de préavis et de conservation du registre d'effacement
+répondent à trois usages distincts. L'effacement cible le compte et ses références
+privées tout en conservant les catalogues et textes partagés par les autres
+utilisateurs.
 """
 
 import asyncio

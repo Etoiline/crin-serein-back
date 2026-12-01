@@ -1,4 +1,9 @@
 # Décrire une révision Alembic et les opérations de schéma associées.
+#
+# Ce gabarit produit le squelette des futures révisions, pas une migration à exécuter
+# directement. Compléter le message et relire upgrade/downgrade après génération ; les
+# opérations historiques doivent rester autonomes par rapport aux modèles qui évolueront
+# ensuite.
 """${message}
 
 Revision ID: ${up_revision}

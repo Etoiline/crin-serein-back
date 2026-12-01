@@ -2,6 +2,10 @@
 
 Les règles spécifiques remplacent les règles générales, sans retirer les rappels
 ponctuels. Les dates calculées restent synchronisées avec le dernier soin réel.
+
+L'union SQL garde les rappels ponctuels et retire uniquement l'héritage remplacé par une
+exception. Les totaux portent sur toute la sélection, tandis qu'un jour du calendrier
+transporte au plus deux aperçus et ouvre une liste paginée pour le détail.
 """
 
 from calendar import monthrange

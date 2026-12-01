@@ -1,4 +1,9 @@
-"""Séparer la disponibilité du processus de celle de la base de données."""
+"""Séparer la disponibilité du processus de celle de la base de données.
+
+GET /health sert à observer le processus sans dépendance SQL. GET /health/ready exécute
+SELECT 1 et renvoie 503 si la connexion échoue ; il ne valide ni une migration complète
+ni un parcours métier.
+"""
 
 import logging
 from typing import Annotated, Literal

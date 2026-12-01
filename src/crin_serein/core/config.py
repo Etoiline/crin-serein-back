@@ -5,6 +5,10 @@ Les secrets peuvent venir de fichiers montés par Docker ; SecretStr masque leur
 représentation. Les validateurs refusent les réglages incompatibles avec TLS,
 les sessions ou l'envoi d'email, afin d'échouer au démarrage plutôt qu'au premier
 formulaire. Aucun secret n'est copié vers les exemples de configuration.
+
+Les réglages distinguent les valeurs publiques, les secrets et les durées exprimées en
+secondes. Les contrôles croisés empêchent d'activer la démo, les traitements de compte
+ou un transport email avec des paramètres incohérents entre eux.
 """
 
 from functools import lru_cache

@@ -5,6 +5,10 @@ passe et les liens dans les représentations Python ; seul get_secret_value perm
 leur usage explicite. Les modèles de sortie sélectionnent les informations
 publiques, indépendamment des colonnes présentes sur les objets SQLAlchemy.
 Le gestionnaire de validation dans main.py retire aussi les valeurs des réponses.
+
+Les données de connexion ne sont pas les données d'un compte administratif : une session
+autorisée exige une identité vérifiée. Le choix du mot de passe intervient à la
+confirmation de l'adresse, distinctement de la demande initiale d'inscription.
 """
 
 from datetime import datetime

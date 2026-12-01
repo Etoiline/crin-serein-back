@@ -3,6 +3,10 @@
 Le verrou de restauration est conservé jusqu'au commit de la route : deux
 créations ou remplacements de photo ne peuvent pas consommer la même place.
 Les compteurs de fréquence ont leur propre transaction et survivent aux refus.
+
+La limite de quantité et la limite de fréquence sont complémentaires : la première
+protège le carnet stocké, la seconde borne les actions successives. Remplacer une photo
+déduit ses anciens octets avant de comparer le nouveau volume au plafond.
 """
 
 from typing import Annotated, Literal

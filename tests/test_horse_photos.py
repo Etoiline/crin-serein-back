@@ -1,4 +1,9 @@
-"""Vérifier les photos privées, leur validation et leur transaction avec la fiche."""
+"""Vérifier les photos privées, leur validation et leur transaction avec la fiche.
+
+Les cas couvrent conservation, remplacement et retrait, puis une erreur de commit qui
+doit préserver l'image précédente. Les essais de concurrence vérifient le budget de
+conversion et sa récupération après un contenu invalide.
+"""
 
 import asyncio
 import base64

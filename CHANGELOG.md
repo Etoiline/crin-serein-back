@@ -1,5 +1,7 @@
 # Changelog
 
+- Expand French documentation for backend modules, migrations, tests, and deployment configuration without changing application logic.
+
 ## 0.5.1 - 2026-10-28
 
 - Bound aggregate HTTP body memory and upload time, and prevent account row locks from blocking other users' password verification.

@@ -1,4 +1,9 @@
-"""Vérifier que la préparation locale conserve les secrets et protège l'ancienne configuration."""
+"""Vérifier que la préparation locale conserve les secrets et protège l'ancienne configuration.
+
+La préparation est exécutée dans le répertoire temporaire du scénario. Une relance
+conserve le mot de passe déjà lié au volume et produit des certificats cohérents sans
+devoir consulter les fichiers privés du développeur.
+"""
 
 from pathlib import Path
 

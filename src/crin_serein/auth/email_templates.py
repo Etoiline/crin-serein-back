@@ -4,6 +4,10 @@ Les routes décrivent le contenu et l'action ; ce module applique le même habil
 à tous les parcours. Chaque valeur variable est échappée avant insertion dans le
 gabarit HTML. Le logo utilise un identifiant CID, sans image distante ni suivi.
 Les durées et les liens proviennent toujours des réglages validés de l'API.
+
+Le contenu métier est indépendant du transport SMTP : une même composition fournit la
+version texte et la version HTML. Modifier l'habillage ne doit changer ni la destination
+de l'action ni la durée de validité annoncée pour sa preuve.
 """
 
 from dataclasses import dataclass

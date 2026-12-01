@@ -5,6 +5,10 @@ les corps JSON. Chaque route applique ses quotas, appelle les services, puis
 confirme les changements cohérents dans une transaction. Les demandes d'email
 ont une réponse générique pour ne pas révéler les comptes. Le transport est lancé
 après commit et après la réponse ; aucun secret de session n'est renvoyé en JSON.
+
+Les liens reçus par email sont des preuves à usage contrôlé, consommées par un POST
+explicite. Les compteurs de tentatives restent indépendants de la transaction métier :
+annuler une inscription ou une connexion ne restitue pas son quota.
 """
 
 from typing import cast

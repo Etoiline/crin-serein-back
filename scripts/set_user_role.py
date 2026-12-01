@@ -2,6 +2,10 @@
 
 Cet outil d'exploitation ne crée ni compte ni session et n'expose aucun endpoint
 public d'attribution. L'email est obligatoire : aucun premier inscrit n'est promu.
+
+Le compte cible doit déjà exister et le rôle doit faire partie du contrat autorisé.
+Cette attribution relève de l'exploitation ; les modifications depuis l'interface
+passent par les contrôles de session, CSRF et concurrence des routes administratives.
 """
 
 import argparse

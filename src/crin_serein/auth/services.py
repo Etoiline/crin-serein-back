@@ -5,6 +5,10 @@ SQLAlchemy fournie ; la route décide quand la confirmer avec commit. Une erreur
 laisse ainsi les changements de mot de passe, de lien et de révocation être annulés
 ensemble. Seuls les compteurs ont une transaction indépendante, afin de compter
 également les demandes qui se terminent par un refus.
+
+Les opérations de session, de preuve et de révocation peuvent être combinées par
+plusieurs routes. Un service qui ajoute ou modifie une ligne ne constitue donc pas, à
+lui seul, une confirmation de sauvegarde pour le navigateur.
 """
 
 from datetime import datetime, timedelta

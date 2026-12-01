@@ -4,6 +4,10 @@ Le SMTP est remplacé par un mock. Le test HTTP conserve les étapes CSRF et la
 planification réelle de la tâche, puis relit les octets MIME effectivement remis.
 Les valeurs sont fictives ; aucun compte local ni fournisseur externe n'est utilisé.
 Ces contrôles protègent le lien personnel et la version texte pendant l'habillage.
+
+L'analyse MIME contrôle le message remis, pas seulement une chaîne HTML intermédiaire.
+Les variantes texte, liens d'action et image CID doivent rester cohérents malgré des
+valeurs nécessitant un échappement.
 """
 
 from email import policy

@@ -3,6 +3,10 @@
 Les mots de passe et adresses actuels restent en place. La nouvelle table garde
 une demande temporaire et deux empreintes de liens distincts, afin de confirmer
 les deux boîtes avant toute modification de l'identifiant de connexion.
+
+Une demande conserve l'avancement des confirmations sans remplacer immédiatement
+l'adresse courante du compte. Les deux empreintes correspondent à des preuves
+indépendantes ; leurs secrets utilisables restent exclusivement dans les liens envoyés.
 """
 
 import sqlalchemy as sa

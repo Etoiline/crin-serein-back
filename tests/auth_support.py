@@ -4,6 +4,10 @@ Les aides suivent les mêmes échanges que le navigateur : préparation CSRF,
 soumission JSON, confirmation puis connexion. Elles ne contournent pas les routes
 pour fabriquer un compte vérifié. Mailbox remplace le transport email en mémoire,
 sans connexion réseau et sans journaliser les liens personnels des scénarios.
+
+Les comptes de test suivent ainsi les mêmes préconditions que les utilisateurs :
+possession de l'adresse, accord requis et cookies de session. Les helpers évitent de
+masquer une régression de route derrière une création directe des objets en base.
 """
 
 import re

@@ -1,4 +1,9 @@
-"""Vérifier le chargement de la configuration et le traitement du secret PostgreSQL."""
+"""Vérifier le chargement de la configuration et le traitement du secret PostgreSQL.
+
+Les cas d'URL vérifient à la fois la conservation des caractères réservés et le masquage
+de l'affichage. Les sources de secret concurrentes, fichiers absents et modes TLS non
+vérifiés doivent être refusés au chargement.
+"""
 
 from pathlib import Path
 

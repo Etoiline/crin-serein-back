@@ -3,6 +3,10 @@
 La limite porte sur le fichier décodé et sur ses dimensions avant chargement.
 L'orientation EXIF est appliquée, puis les métadonnées sont retirées. Aucun nom
 de fichier, chemin fourni par le client ou contenu SVG n'entre en stockage.
+
+Les limites d'octets, de pixels et de concurrence protègent des ressources différentes.
+Le résultat WebP normalisé est stocké avec la fiche ; une conversion réussie ne
+constitue pas encore une sauvegarde tant que la transaction n'est pas confirmée.
 """
 
 import base64

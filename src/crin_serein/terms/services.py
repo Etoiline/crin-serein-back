@@ -2,6 +2,10 @@
 
 Le numéro de la dernière modification importante constitue le seuil contractuel.
 Accepter une correction publiée après ce seuil couvre les mêmes obligations.
+
+La publication et l'acceptation utilisent le même ordre de coordination pour éviter
+d'enregistrer un accord sur un texte devenu ancien. Une répétition d'acceptation
+conserve la preuve d'origine plutôt que de réécrire son premier horodatage.
 """
 
 from datetime import datetime

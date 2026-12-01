@@ -1,4 +1,9 @@
-"""Vérifier le carnet fictif, ses restaurations et les refus HTTP de la démo publique."""
+"""Vérifier le carnet fictif, ses restaurations et les refus HTTP de la démo publique.
+
+Les restaurations et restrictions sont testées depuis l'API, y compris par des chemins
+directs indépendants de l'interface. Les données normales doivent rester protégées des
+procédures réservées au carnet synthétique.
+"""
 
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta

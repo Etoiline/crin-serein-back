@@ -4,6 +4,10 @@ Le marqueur postgres et POSTGRES_SECURITY_TESTS réservent ces scénarios au ser
 database-tests. Les comptes portent un UUID propre au scénario, le transport email
 est fictif et les parcours utilisent le rôle API limité. Les finally retirent
 seulement les lignes créées par le test ; aucune table ni donnée existante n'est purgée.
+
+Les primitives de synchronisation forcent les entrelacements de transactions que le
+moteur en mémoire ne reproduit pas. Les assertions portent sur la consommation unique
+des preuves et la cohérence des changements confirmés sous concurrence.
 """
 
 import os

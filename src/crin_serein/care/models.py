@@ -4,6 +4,10 @@ La date du soin devient le début pour une cure ; sa fin reste facultative.
 Les références SQL suppriment les soins avec leur cheval, tout en conservant
 le catalogue. Les règles liées au jour courant et au type Cure seront contrôlées
 par les contrats d'entrée de l'API, indépendamment des contraintes SQL.
+
+Les montants utilisent une colonne décimale, indépendante des arrondis binaires du
+navigateur. Les index servent les lectures par cheval, type et date ; les contrats
+publics restent définis dans schemas.py plutôt que déduits de toutes les colonnes.
 """
 
 from datetime import date, datetime

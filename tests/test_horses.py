@@ -3,6 +3,10 @@
 Chaque scénario utilise une base SQLite en mémoire et des comptes fictifs. Les
 tests PostgreSQL complètent ces contrats pour les migrations et contraintes SQL.
 Les refus vérifient aussi la persistance : une erreur ne doit rien enregistrer.
+
+La précision de naissance et les champs facultatifs sont contrôlés après lecture de la
+fiche sauvegardée. L'accès par identifiant direct est exercé avec plusieurs comptes pour
+vérifier que les listes ne sont pas l'unique frontière de confidentialité.
 """
 
 from datetime import timedelta

@@ -3,6 +3,10 @@
 Les lectures privées et les mutations réutilisent les sessions existantes.
 Les droits sont vérifiés en SQL, les écritures exigent le CSRF et la réussite
 HTTP attend le commit. Le catalogue est consultable sans opération de modification.
+
+La vue regroupée et l'historique d'un cheval partagent les mêmes filtres et règles
+d'accès. Les dépenses utilisent leurs propres agrégats SQL : le total financier ne
+dépend pas du nombre de lignes affichées dans une page d'historique.
 """
 
 from typing import Annotated

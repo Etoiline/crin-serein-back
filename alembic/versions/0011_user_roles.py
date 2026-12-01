@@ -2,6 +2,10 @@
 
 La migration n'identifie aucun administrateur par email, ordre d'inscription ou
 session. L'attribution initiale cible explicitement un compte avec l'outil dédié.
+
+La valeur par défaut conserve des privilèges ordinaires lors d'une inscription comme
+lors de l'évolution d'une base existante. Les contraintes limitent les codes stockés ;
+la désignation d'un premier administrateur reste une opération explicite d'exploitation.
 """
 
 import sqlalchemy as sa

@@ -1,4 +1,9 @@
-"""Mémoriser la dernière restauration pour la reprendre après un redémarrage."""
+"""Mémoriser la dernière restauration pour la reprendre après un redémarrage.
+
+La contrainte id = 1 fait de cette table un repère unique, partagé par les workers. Son
+horodatage permet de décider si la restauration quotidienne a déjà eu lieu sans dépendre
+de la durée de vie d'un processus HTTP.
+"""
 
 from datetime import datetime
 

@@ -4,6 +4,10 @@ La même saisie sert à l'ajout et au remplacement par PUT. Un champ facultatif
 omis ou vide est effacé, sauf la photo omise qui reste conservée ; une propriété
 étrangère au contrat, notamment owner_id,
 est refusée. L'autorisation provient uniquement de la session côté serveur.
+
+La distinction entre une photo omise et une photo explicitement retirée préserve les
+images lors d'une simple correction de texte. La précision de naissance reste exclusive
+: le contrat ne doit pas produire simultanément une année seule et une date exacte.
 """
 
 import re

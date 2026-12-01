@@ -1,4 +1,9 @@
-"""Créer le moteur PostgreSQL et fournir une session par requête."""
+"""Créer le moteur PostgreSQL et fournir une session par requête.
+
+Le moteur métier et le moteur des quotas ont des budgets de connexion distincts afin que
+les refus restent comptabilisés sous charge. La dépendance get_session ferme toujours sa
+session ; une écriture sans commit explicite n'est pas confirmée.
+"""
 
 from collections.abc import Iterator
 from typing import Annotated, cast

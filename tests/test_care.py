@@ -3,6 +3,10 @@
 Les types sont préparés uniquement dans la base SQLite du scénario. PostgreSQL
 vérifie séparément le catalogue migré, la persistance et les références réelles.
 Les erreurs contrôlent aussi l'absence d'écriture et de données privées exposées.
+
+Les filtres, la propriété et les validations sont exercés par les mêmes routes que le
+web. Les montants exacts, dates et champs facultatifs sont relus après écriture afin de
+distinguer une simple réponse réussie d'une persistance conforme.
 """
 
 from datetime import date, timedelta

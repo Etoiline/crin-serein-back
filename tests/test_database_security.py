@@ -1,4 +1,9 @@
-"""Tester les droits réels et TLS sur PostgreSQL, avec des tables d'essai supprimées ensuite."""
+"""Tester les droits réels et TLS sur PostgreSQL, avec des tables d'essai supprimées ensuite.
+
+Les opérations CRUD autorisées sont séparées des tentatives DDL ou d'accès au suivi
+Alembic. Les refus TLS portent sur le chiffrement, le nom du serveur et la confiance du
+certificat : un mot de passe correct ne suffit pas à valider une connexion.
+"""
 
 import os
 import uuid

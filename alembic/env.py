@@ -3,6 +3,11 @@
 Le même moteur applique les exigences TLS que l'API, mais Compose lui fournit
 un rôle autorisé à modifier le schéma. La table de suivi des révisions reste dans
 le schéma migrations, séparé de public et inaccessible au rôle applicatif.
+
+Les imports de modèles alimentent Base.metadata pour la comparaison du schéma, sans
+exécuter create_all. Les modes en ligne et hors ligne utilisent le contexte Alembic ;
+les valeurs de connexion proviennent de Settings plutôt que d'une URL secrète dans
+alembic.ini.
 """
 
 from logging.config import fileConfig

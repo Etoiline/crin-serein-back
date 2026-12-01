@@ -4,6 +4,10 @@ Ces scénarios utilisent les contrats HTTP et une boîte fictive. Ils vérifient
 la réauthentification, les deux confirmations d'adresse, la propriété du lien,
 la rotation des cookies et les refus sans mutation. Les courses entre connexions
 PostgreSQL sont exercées séparément dans les tests du moteur réel.
+
+L'avancement d'une seule preuve doit rester distinct du changement final de coordonnées.
+Les lectures après refus vérifient aussi que l'ancienne adresse, le mot de passe et les
+accès n'ont pas été modifiés partiellement.
 """
 
 from datetime import timedelta

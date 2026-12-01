@@ -1,4 +1,9 @@
-"""Vérifier les publications, les preuves et les refus de contournement par l'API réelle."""
+"""Vérifier les publications, les preuves et les refus de contournement par l'API réelle.
+
+Le premier texte publié, les changements mineurs et les changements importants sont
+exercés séparément. Les accords restent explicites et atomiques avec l'inscription ; un
+brouillon ou une version ancienne ne doit pas valider le parcours courant.
+"""
 
 from typing import Any
 from uuid import uuid4

@@ -3,6 +3,10 @@
 Les mois et années gardent le jour lorsque possible, sinon le dernier jour du mois.
 Le calcul à la lecture suit les ajouts, corrections et suppressions sans stocker de
 date périmée. Aucune fréquence médicale n'est déduite du type de soin.
+
+Le dernier soin est choisi par sa date d'intervention, indépendamment de son ordre de
+saisie. Sans intervention de départ, une règle reste configurée mais sans échéance ; un
+dépassement de l'année maximale est signalé séparément d'une attente normale.
 """
 
 from calendar import monthrange

@@ -2,6 +2,10 @@
 
 Chaque scénario crée deux comptes UUID et retire seulement ces comptes. Les
 administrateurs déjà présents sont conservés et pris en compte dans l'invariant.
+
+Les barrières rapprochent les décisions concurrentes au lieu de compter sur un délai
+aléatoire. Le résultat attendu porte sur l'invariant global : les deux opérations ne
+peuvent pas supprimer ensemble le dernier accès administratif utilisable.
 """
 
 import os

@@ -1,4 +1,8 @@
 # Conserver TLS vérifié et SCRAM sur la base privée de démonstration Railway.
+#
+# La création des rôles passe par /docker-entrypoint-initdb.d et concerne donc un volume
+# neuf. Le redémarrage d'un volume existant conserve ses rôles et données ; le wrapper
+# rematérialise uniquement les certificats nécessaires au processus.
 FROM postgres:18
 COPY docker/postgres/pg_hba.conf /etc/postgresql/pg_hba.conf
 COPY deploy/railway/postgres-entrypoint.sh /usr/local/bin/crin-railway-postgres

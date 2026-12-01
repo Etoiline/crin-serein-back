@@ -2,6 +2,10 @@
 
 Les tests contrôlent la persistance, le refus des doublons, les modifications
 explicites et la distinction entre une échéance prévue et un soin réalisé.
+
+Les scénarios distinguent une règle héritée de son exception et d'une échéance
+ponctuelle. L'état est relu après conflit ou erreur pour s'assurer qu'un ajout refusé
+n'a pas remplacé silencieusement le réglage existant.
 """
 
 from datetime import date

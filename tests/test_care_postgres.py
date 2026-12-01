@@ -3,6 +3,10 @@
 Le rôle API limité crée seulement des comptes et chevaux fictifs identifiés par
 un UUID propre à l'essai. Le nettoyage retire ces comptes et leur carnet ; aucun
 retour de migration ni effacement global n'est exécuté sur cette base.
+
+La base part des migrations pour vérifier les types et contraintes réellement déployés.
+Les opérations utilisent le rôle applicatif limité, afin qu'un succès obtenu uniquement
+avec des privilèges d'administration ne masque pas un problème de déploiement.
 """
 
 import os

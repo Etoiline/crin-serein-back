@@ -2,6 +2,10 @@
 
 Les comptes non vérifiés et désactivés figurent aussi dans la liste. Les secrets,
 empreintes de mots de passe et sessions restent exclus de ces contrats de sortie.
+
+Ces vues distinguent la liste paginée de la demande de modification du rôle et de l'état
+actif. La validation du corps ne vaut pas autorisation : les droits de l'appelant sont
+revérifiés dans les services.
 """
 
 from datetime import datetime

@@ -1,4 +1,9 @@
-"""Borner les demandes d'export et de fermeture, sans cible de compte fournie par le client."""
+"""Borner les demandes d'export et de fermeture, sans cible de compte fournie par le client.
+
+Les entrées héritent du contrat strict de l'authentification ; confirmed exige un vrai
+booléen. Les sorties décrivent les compteurs et échéances établis par le serveur, sans
+permettre au client de choisir l'identité à exporter ou à supprimer.
+"""
 
 from datetime import datetime
 

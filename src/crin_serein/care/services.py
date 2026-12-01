@@ -1,4 +1,9 @@
-"""Contrôler les références d'un soin et l'accès à son cheval dans les requêtes SQL."""
+"""Contrôler les références d'un soin et l'accès à son cheval dans les requêtes SQL.
+
+La construction de requête est séparée de son exécution paginée pour conserver un total
+fidèle aux filtres. Un mois exige une année ; les bornes inclusives restent valides
+jusqu'à décembre 9999 sans construire de date hors contrat.
+"""
 
 from calendar import monthrange
 from datetime import date

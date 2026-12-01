@@ -2,6 +2,10 @@
 
 PostgreSQL utilise ses fonctions natives sans extension ni migration. SQLite
 reçoit la même normalisation dans les bases éphémères des tests HTTP.
+
+La normalisation doit rester cohérente entre les mots demandés et les colonnes
+comparées. Ce module définit l'expression SQL partagée ; chaque domaine choisit ensuite
+ses champs et combine la recherche avec ses contrôles de propriété.
 """
 
 from typing import Any

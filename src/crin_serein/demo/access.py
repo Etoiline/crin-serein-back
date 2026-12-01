@@ -1,4 +1,9 @@
-"""Restreindre la démo côté serveur, même lorsqu'une route est appelée directement."""
+"""Restreindre la démo côté serveur, même lorsqu'une route est appelée directement.
+
+La connexion, la lecture de session et la déconnexion restent disponibles pour le compte
+partagé. Les parcours personnels et l'administration sont refusés à la frontière HTTP,
+indépendamment des boutons visibles dans le build web.
+"""
 
 from fastapi import Request
 

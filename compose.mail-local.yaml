@@ -2,6 +2,10 @@
 # Compose fusionne les services : l'API conserve son réseau PostgreSQL et reçoit
 # un accès supplémentaire à Mailpit. La boîte ne reçoit aucun secret PostgreSQL.
 # Les messages ne sont ni relayés ni transférés vers un fournisseur réel.
+#
+# Les ports HTTP et SMTP publiés servent à la consultation et aux outils de l'hôte.
+# L'API utilise le nom mailpit et le port SMTP interne ; le réseau mail complète son
+# accès sans donner à la boîte les secrets ou le réseau de PostgreSQL.
 services:
   api:
     environment:

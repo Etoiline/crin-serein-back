@@ -1,5 +1,10 @@
 #!/bin/sh
 # Préparer les rôles limités uniquement sur un volume neuf, avant les migrations.
+#
+# Le script échoue si une variable obligatoire manque et groupe les permissions dans une
+# transaction. Les privilèges par défaut concernent les futures tables créées par le
+# rôle de migration, afin que le rôle API puisse utiliser les ajouts sans obtenir les
+# droits de structure.
 set -eu
 : "${POSTGRES_MIGRATION_USER:?}"
 : "${POSTGRES_MIGRATION_PASSWORD:?}"

@@ -4,6 +4,10 @@ Ces modèles représentent les données et leurs contraintes ; les règles des
 parcours se trouvent dans services.py et api/auth.py. Alembic importe ce module
 pour comparer son schéma aux migrations. Aucun create_all n'est exécuté en
 production : seule la migration dédiée crée ou fait évoluer les tables.
+
+Les empreintes permettent de rechercher une session ou une preuve sans stocker son
+secret utilisable. Les horodatages et contraintes décrivent des états persistants ; les
+transitions entre ces états restent soumises aux verrous et validations des services.
 """
 
 from datetime import datetime

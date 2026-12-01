@@ -2,6 +2,10 @@
 
 Une transaction annulée conserve les données de travail pendant le contrôle du
 schéma. Le parcours HTTP retire uniquement ses comptes fictifs identifiés par UUID.
+
+Les contraintes du rôle et les droits du compte SQL sont contrôlés sur le schéma
+réellement migré. Le nettoyage ciblé et les transactions annulées évitent d'utiliser une
+purge globale comme méthode de préparation des scénarios.
 """
 
 import os

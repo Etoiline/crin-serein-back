@@ -2,6 +2,11 @@
 # Poetry produit poetry.lock pour reproduire les versions ; les commandes CI
 # vérifient ce verrou avant installation. Les outils locaux et Docker lisent ces
 # mêmes réglages pour le style, le typage et la sélection des tests PostgreSQL.
+#
+# La déclaration du projet, la résolution de dépendances et les contrôles de qualité
+# partagent ce fichier sans avoir le même rôle. Une modification de commentaire ne
+# demande pas de recalculer le verrou ; les règles de sélection pytest réservent les
+# essais du moteur réel au marqueur postgres.
 [project]
 name = "crin-serein-back"
 # Version applicative, synchronisée avec crin_serein.__version__ lors des releases.

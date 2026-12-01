@@ -2,6 +2,10 @@
 
 Les écritures attendent le commit et exigent le CSRF. Un ajout ne remplace jamais
 un réglage existant ; les dates automatiques suivent les derniers soins correspondants.
+
+Les aperçus, pages et résumés mensuels décrivent les échéances effectives après
+application des règles générales et des exceptions. Créer un rappel n'ajoute pas
+d'intervention à l'historique des soins.
 """
 
 from datetime import date

@@ -4,6 +4,10 @@ Les quatre tables sont créées sans modifier les données déjà présentes. Ce
 révision décrit explicitement colonnes, contraintes et index : elle ne doit pas
 dépendre de modèles Python qui évolueront après son écriture. Le service migrations
 dispose des droits de structure ; l'API conserve seulement ses droits applicatifs.
+
+Le schéma garde séparément les comptes, les sessions, les preuves temporaires et les
+compteurs de tentatives. Les références et index sont créés ici pour rendre les
+contrôles persistants, même quand plusieurs processus utilisent l'API.
 """
 
 import sqlalchemy as sa

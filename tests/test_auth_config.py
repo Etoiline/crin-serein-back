@@ -3,6 +3,10 @@
 Les valeurs sont fictives et SMTP est remplacé par un mock. Les scénarios couvrent
 les origines, durées, modes email et cookies incompatibles, puis le contexte TLS
 réellement transmis au transport et le masquage de ses erreurs dans les logs.
+
+La validation est exercée avant toute connexion au fournisseur. Les erreurs de
+configuration et les erreurs SMTP ont des responsabilités différentes : les premières
+empêchent le démarrage, les secondes restent des refus contrôlés sans fuite de secret.
 """
 
 import smtplib

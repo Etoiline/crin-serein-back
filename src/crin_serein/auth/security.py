@@ -4,6 +4,11 @@ Les mots de passe, choisis par des personnes, sont protégés par Argon2id, qui 
 chaque essai coûteux. Les sessions et liens utilisent des secrets aléatoires de
 256 bits : une empreinte SHA-256 suffit à les retrouver sans conserver leur valeur
 utilisable en base. Ce module ne décide ni des droits d'accès ni des transactions.
+
+La normalisation NFC précède la validation et la comparaison des mots de passe, pour
+traiter de la même façon les écritures Unicode équivalentes. Le budget partagé de calcul
+s'applique aussi au hachage : une saturation doit refuser sans immobiliser tous les
+traitements.
 """
 
 import hashlib

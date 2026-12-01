@@ -1,4 +1,9 @@
-"""Vérifier les contrats de santé et la réponse de l'API quand la base échoue."""
+"""Vérifier les contrats de santé et la réponse de l'API quand la base échoue.
+
+Les tests distinguent la simple réponse du processus du contrôle réel de connexion SQL.
+Une indisponibilité doit produire le statut prévu sans recopier l'exception technique,
+et la documentation API reste accessible.
+"""
 
 from unittest.mock import patch
 

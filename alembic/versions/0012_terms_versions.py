@@ -1,4 +1,9 @@
-"""Ajouter les CGU et leurs preuves sans inventer d'accord pour les comptes existants."""
+"""Ajouter les CGU et leurs preuves sans inventer d'accord pour les comptes existants.
+
+Le registre singleton démarre à zéro, les textes restent à publier et aucune preuve
+d'acceptation n'est fabriquée. Les références protègent les versions utilisées par un
+accord ; le downgrade refuse la présence de versions pour préserver cet historique.
+"""
 
 import sqlalchemy as sa
 from alembic import op

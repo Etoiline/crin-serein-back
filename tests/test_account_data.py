@@ -2,6 +2,11 @@
 
 Les scénarios manipulent une base éphémère et une boîte fictive. Aucun email réel,
 compte local ou sauvegarde de l'utilisateur n'est consulté ou modifié.
+
+Les assertions portent sur le contenu portable de l'archive, la révocation immédiate et
+la conservation des échéances. Les erreurs de remise et le préavis sont exercés
+séparément de la purge, pour vérifier qu'un refus ou un arrêt ne raccourcit pas le délai
+annoncé.
 """
 
 import io

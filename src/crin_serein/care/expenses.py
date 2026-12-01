@@ -2,6 +2,11 @@
 
 Seules douze sommes et les années disponibles quittent la base. Les filtres de
 propriété précèdent les agrégats ; les montants restent des Decimal au centime.
+
+Un soin sans prix ne devient pas un soin gratuit : son absence de montant reste
+distinguée d'un zéro explicite. Le regroupement mensuel utilise la date du soin, y
+compris pour le début d'une cure, afin de rester cohérent avec les liens vers
+l'historique.
 """
 
 from datetime import date

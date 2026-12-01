@@ -1,4 +1,9 @@
 # Exclure du contexte Docker les environnements locaux, les caches et les secrets.
+#
+# Le contexte est transmis au moteur de build avant les instructions COPY : ces
+# exclusions protègent donc aussi les fichiers qui ne seraient pas copiés explicitement.
+# Les secrets utiles à l'exécution sont montés par Compose, jamais récupérés depuis ce
+# contexte.
 .git
 .venv
 .cache

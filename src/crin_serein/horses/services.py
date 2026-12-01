@@ -1,4 +1,9 @@
-"""Partager le contrôle SQL du responsable entre les chevaux et leurs soins."""
+"""Partager le contrôle SQL du responsable entre les chevaux et leurs soins.
+
+Les appelants fournissent l'UUID du responsable issu de la session, jamais d'un champ de
+formulaire. Le même refus couvre une fiche absente et une fiche étrangère, afin que la
+connaissance d'un identifiant n'en révèle pas l'existence.
+"""
 
 from uuid import UUID
 

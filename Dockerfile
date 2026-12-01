@@ -1,4 +1,8 @@
 # L'image runtime contient le socle API ; development ajoute les outils et les tests locaux.
+#
+# Les cibles explicites séparent le serveur, les outils de développement et l'entrée
+# Railway. Compose choisit sa cible par service ; la dernière étape fournit le démarrage
+# de production avec préparation des certificats et environnement HTTP limité.
 FROM python:3.13-slim-bookworm AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

@@ -1,4 +1,9 @@
-"""Protéger l'isolation des essais CI et l'exclusion des secrets avant toute commande Docker."""
+"""Protéger l'isolation des essais CI et l'exclusion des secrets avant toute commande Docker.
+
+Les scénarios s'arrêtent aux décisions de copie et d'isolation, sans démarrer une pile
+Docker réelle. Ils vérifient que l'outil refuse les configurations dangereuses avant
+qu'un build ou un nettoyage puisse viser des ressources de travail.
+"""
 
 from pathlib import Path
 from typing import Any

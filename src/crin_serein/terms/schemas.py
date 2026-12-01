@@ -1,4 +1,9 @@
-"""Borner les textes administratifs et exiger un accord explicite sur une version précise."""
+"""Borner les textes administratifs et exiger un accord explicite sur une version précise.
+
+L'identifiant de version et l'accord explicite forment la demande d'acceptation. Les
+données d'administration portent une révision pour détecter les modifications
+concurrentes ; la validation syntaxique ne permet pas de réécrire un texte déjà publié.
+"""
 
 from datetime import datetime
 from uuid import UUID

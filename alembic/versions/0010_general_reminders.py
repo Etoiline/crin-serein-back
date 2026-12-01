@@ -1,4 +1,9 @@
-"""Ajouter les réglages généraux sans convertir ni perdre les rappels spécifiques existants."""
+"""Ajouter les réglages généraux sans convertir ni perdre les rappels spécifiques existants.
+
+L'unicité porte sur responsable et type, sans dupliquer une ligne par cheval. Les
+services calculent l'héritage à la lecture ; le downgrade refuse une table non vide pour
+ne pas faire disparaître les réglages communs d'un compte.
+"""
 
 import sqlalchemy as sa
 from alembic import op

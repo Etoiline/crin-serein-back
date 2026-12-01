@@ -3,6 +3,10 @@
 La CA voyage en base64 dans les variables, puis devient un fichier temporaire
 dans chaque conteneur. La précommande emploie le rôle de migration ; le processus
 HTTP est relancé sans ses identifiants et n'emploie que le rôle API limité.
+
+Le choix entre préparation du schéma et service HTTP détermine les variables conservées
+dans le processus final. Le certificat matérialisé permet verify-full ; son nom de
+serveur doit rester cohérent avec le domaine privé du service PostgreSQL.
 """
 
 import argparse

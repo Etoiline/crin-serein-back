@@ -3,6 +3,10 @@
 Chaque requête exige un compte vérifié via les dépendances existantes. Les
 mutations vérifient CSRF avant de prolonger la session. Toutes les recherches
 incluent owner_id : une URL connue ne donne jamais accès à un autre carnet.
+
+La liste paginée et les options des sélecteurs sont deux lectures distinctes, afin qu'un
+filtre visuel ne fasse pas disparaître les chevaux disponibles dans un formulaire. La
+photo est traitée avec la fiche et suit le résultat de sa transaction.
 """
 
 from typing import Annotated

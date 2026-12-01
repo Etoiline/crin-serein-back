@@ -4,6 +4,11 @@ FastAPI résout ces dépendances avant d'appeler la route et réutilise la même
 session SQLAlchemy pour une requête. CSRF protège les écritures, y compris les
 formulaires publics ; CurrentUser identifie le compte autorisé pour les lectures
 privées et pour les futurs contrôles de propriété des données métier.
+
+Les alias typés rendent les prérequis visibles dans la signature des routes.
+L'identification, le rôle administrateur et l'accord aux CGU sont des contrôles
+distincts : les parcours de sécurité et de sortie du compte gardent leurs propres
+prérequis.
 """
 
 import secrets

@@ -4,6 +4,10 @@ Chaque test reçoit ses propres réglages, sa base SQLite et son application. Au
 fixture ne charge le .env de travail ni les secrets PostgreSQL réels. Ces tests
 vérifient les contrats HTTP ; les contraintes et courses propres à PostgreSQL sont
 exercées séparément dans les tests marqués postgres.
+
+Les substitutions passent par la fabrique d'application et les dépendances partagées. Le
+périmètre de chaque fixture conditionne l'isolation : une session, une boîte fictive ou
+un moteur ne doit pas conserver de données d'un scénario précédent.
 """
 
 from collections.abc import Iterator

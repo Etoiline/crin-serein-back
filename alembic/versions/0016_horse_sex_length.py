@@ -1,4 +1,9 @@
-"""Permettre l'enregistrement du code stallion sans modifier les fiches existantes."""
+"""Permettre l'enregistrement du code stallion sans modifier les fiches existantes.
+
+Le changement de largeur aligne PostgreSQL sur les huit caractères du code accepté par
+l'API. Le sens inverse vérifie les valeurs présentes avant réduction, pour refuser une
+troncature d'une fiche d'entier existante.
+"""
 
 import sqlalchemy as sa
 from alembic import op

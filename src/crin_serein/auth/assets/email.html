@@ -3,6 +3,10 @@
      Les tables de présentation et les styles inline limitent les dépendances
      au moteur du lecteur email. Le contenu variable est échappé côté Python.
      Le logo CID est joint au message ; aucune ressource distante n'est chargée. -->
+<!-- Le gabarit reçoit des fragments produits par email_templates.py : paragraphes,
+     action facultative et expiration. Les valeurs sont échappées avant assemblage ;
+     ne pas remplacer ce contrat par du HTML libre provenant d'une route ou d'une saisie.
+     Les commentaires conditionnels Outlook font partie de la structure de rendu. -->
 <html lang="fr">
   <head>
     <meta charset="utf-8" />

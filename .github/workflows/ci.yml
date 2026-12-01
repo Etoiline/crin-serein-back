@@ -2,6 +2,11 @@
 # Le premier job contrôle les contrats Python et les parcours HTTP SQLite isolés.
 # Le second crée une pile Docker dédiée pour les migrations, TLS, permissions SQL
 # et courses d'authentification ; aucune configuration ou donnée locale n'est reprise.
+#
+# Les deux jobs sont complémentaires : SQLite vérifie les parcours rapidement,
+# PostgreSQL vérifie le schéma migré et les verrous du moteur réel. Les actions sont
+# fixées à leur empreinte et la concurrence annule une exécution dépassée sur la même
+# référence.
 name: Vérifications backend
 
 on:

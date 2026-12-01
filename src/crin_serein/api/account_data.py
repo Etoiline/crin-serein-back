@@ -1,4 +1,9 @@
-"""Exposer export et fermeture indépendamment de l'acceptation des nouvelles CGU."""
+"""Exposer export et fermeture indépendamment de l'acceptation des nouvelles CGU.
+
+L'export exige une nouvelle preuve du mot de passe et lit un instantané cohérent sur
+PostgreSQL. La fermeture confirme d'abord en base la désactivation et la révocation ;
+les notifications et l'effacement différé peuvent ensuite reprendre après un arrêt.
+"""
 
 from fastapi import APIRouter, BackgroundTasks, Request, Response
 from sqlalchemy import func, select

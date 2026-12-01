@@ -3,6 +3,10 @@
 Les choix et identifiants du catalogue sont figés dans cette révision : aucun
 import des modèles actuels ne doit changer son résultat lors d'un déploiement
 ultérieur. Les droits des nouvelles tables suivent les privilèges déjà provisionnés.
+
+Les suppressions de chevaux emportent leur historique, tandis qu'un type référencé reste
+protégé. Le catalogue est initialisé dans la migration pour qu'une base neuve retrouve
+les mêmes codes et identifiants que les contrats applicatifs.
 """
 
 from uuid import NAMESPACE_URL, uuid5

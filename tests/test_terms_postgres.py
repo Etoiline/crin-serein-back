@@ -1,4 +1,9 @@
-"""Exercer les verrous de publication et d'acceptation sur PostgreSQL dans la pile CI jetable."""
+"""Exercer les verrous de publication et d'acceptation sur PostgreSQL dans la pile CI jetable.
+
+La concurrence doit conserver une preuve d'origine unique et ordonner les numéros de
+publication. Quand la publication gagne le verrou, l'acceptation de l'ancien texte est
+refusée plutôt qu'enregistrée sur une version non présentée au client.
+"""
 
 import os
 from collections.abc import Iterator

@@ -4,6 +4,10 @@ Cette évolution conserve les comptes et empreintes existants. Seuls les nouveau
 comptes en attente peuvent avoir password_hash=NULL ; une contrainte garantit
 qu'un compte vérifié possède toujours une empreinte. Le choix du mot de passe et
 la vérification sont confirmés ensemble dans la transaction du parcours email.
+
+La valeur nulle représente uniquement l'attente de confirmation, et non un mot de passe
+vide ou un moyen de connexion alternatif. Le retour de migration doit tenir compte de
+ces lignes avant de restaurer une colonne obligatoire.
 """
 
 import sqlalchemy as sa

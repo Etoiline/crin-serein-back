@@ -2,6 +2,10 @@
 
 La lecture légale et la sécurité du compte restent possibles avant acceptation.
 Les écritures utilisent CSRF et relisent les droits sous verrou.
+
+Une publication possède un texte figé, distinct du brouillon éditable. Le numéro de
+révision transmis par l'administration détecte une édition concurrente ; la preuve
+d'accord désigne exactement la version présentée au compte.
 """
 
 from typing import Annotated

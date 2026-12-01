@@ -388,6 +388,19 @@ l'isolation avant toute création, puis nettoie les seules ressources du projet 
 Le fonctionnement détaillé et les contrôles à confirmer sur GitHub sont décrits dans
 le [guide commun](https://github.com/Etoiline/crin-serein-doc/blob/dev/guides/verifications-github-actions.md).
 
+## Lire le code commenté
+
+Chaque fichier Python précise son rôle, ses dépendances et les invariants à préserver.
+Les routes de `src/crin_serein/api/` relient les contrats et les services, puis confirment
+leurs écritures ; les modèles décrivent le stockage et les schémas sélectionnent les
+données acceptées ou exposées. Les commentaires distinguent notamment les contrôles
+de propriété, les verrous et les transactions autonomes des quotas.
+
+Les migrations expliquent la transition historique et les limites du retour de schéma.
+Les tests précisent ce qu'ils démontrent avec SQLite ou PostgreSQL, et les configurations
+décrivent les frontières de réseau et de secrets. Le verrou Poetry conserve uniquement
+des explications dans son en-tête : ses résolutions restent générées par l'outil.
+
 ## Dépôts associés
 
 - [Application web](https://github.com/Etoiline/crin-serein-front)

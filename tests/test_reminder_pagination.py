@@ -1,4 +1,9 @@
-"""Exercer les pages SQL, les résumés mensuels et les dates calculées des rappels."""
+"""Exercer les pages SQL, les résumés mensuels et les dates calculées des rappels.
+
+Les additions de mois et d'années sont rapprochées des pages et compteurs réellement
+obtenus. Le résumé mensuel doit conserver ses totaux complets malgré les aperçus
+limités, et exclure les données d'un autre compte.
+"""
 
 from datetime import date
 from uuid import UUID, uuid5

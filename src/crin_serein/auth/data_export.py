@@ -3,6 +3,10 @@
 Les colonnes autorisées sont explicites. JSON garde les valeurs d'origine et les
 montants décimaux exacts ; CSV protège les cellules interprétables comme formules.
 L'archive est construite en mémoire et n'est stockée ni envoyée par email.
+
+Les listes de champs constituent le contrat de portabilité : ajouter une colonne ORM ne
+l'ajoute pas automatiquement à l'archive. Les photos privées sont jointes séparément et
+restent rattachées aux seuls chevaux du compte exporté.
 """
 
 import csv

@@ -1,4 +1,9 @@
-"""Ajouter le repère de restauration, vide tant que la démo n'est pas activée."""
+"""Ajouter le repère de restauration, vide tant que la démo n'est pas activée.
+
+La table accepte un seul identifiant de repère et ne déclenche aucune restauration à sa
+création. L'activation et la remise à zéro des données fictives appartiennent aux
+services demo ; le downgrade ne supprime que ce suivi.
+"""
 
 import sqlalchemy as sa
 from alembic import op

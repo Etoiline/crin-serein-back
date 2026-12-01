@@ -1,4 +1,9 @@
-"""Vérifier le refus des corps excessifs avant JSON, SQL ou authentification."""
+"""Vérifier le refus des corps excessifs avant JSON, SQL ou authentification.
+
+Les échanges ASGI construits à la main couvrent les flux fragmentés et les longueurs
+annoncées trompeuses. Les refus, déconnexions et dépassements de délai doivent libérer
+le budget partagé avant d'accepter d'autres demandes.
+"""
 
 import asyncio
 

@@ -2,6 +2,10 @@
 
 Les comptes existants ne sont pas modifiés. Un retour de schéma est refusé tant
 qu'une demande subsiste afin de ne pas oublier une suppression déjà confirmée.
+
+Les échéances et l'état des remises permettent au traitement périodique de reprendre
+après redémarrage. Le suivi d'effacement sert aussi à éviter qu'une restauration de
+sauvegarde réouvre un compte dont la suppression a déjà été réalisée.
 """
 
 import sqlalchemy as sa

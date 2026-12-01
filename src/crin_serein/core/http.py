@@ -4,6 +4,10 @@ Le même plafond de 8 Mio est appliqué par Caddy. Il laisse passer une photo de
 5 Mio encodée en base64 avec les champs de sa fiche. Le comptage des octets reçus
 protège aussi les envois fragmentés ou accompagnés d'une longueur incorrecte.
 Un budget partagé et un délai total bornent aussi les envois simultanés ou lents.
+
+La longueur annoncée permet un refus précoce, mais seul le comptage effectif couvre tous
+les flux ASGI. Le budget mémoire reste réservé pendant la lecture et le traitement
+applicatif, puis doit être libéré sur succès, erreur, délai ou déconnexion.
 """
 
 import asyncio

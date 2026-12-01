@@ -2,6 +2,10 @@
 
 Seules des lignes fictives rattachées à un compte UUID propre au test sont créées
 et retirées ; les données existantes et le catalogue migré restent conservés.
+
+Les contrôles portent sur les contraintes de fréquence, d'unicité et de références
+appliquées par PostgreSQL. Ils complètent les aperçus et refus HTTP sans supposer que
+les validations Pydantic suffisent à protéger le stockage.
 """
 
 import os

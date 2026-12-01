@@ -1,4 +1,9 @@
-"""Vérifier les pages de chevaux et les choix complets sur des carnets fictifs."""
+"""Vérifier les pages de chevaux et les choix complets sur des carnets fictifs.
+
+Les totaux filtrés sont comparés au total du carnet et aux options complètes des
+sélecteurs. Un second compte vérifie que les compteurs et les choix ne révèlent pas les
+fiches privées d'un autre responsable.
+"""
 
 from uuid import UUID, uuid5
 

@@ -1,4 +1,8 @@
 # Publication facultative sur la boucle locale pour un client SQL ou l'API lancée sous Windows.
+#
+# Cet overlay s'ajoute à compose.yaml uniquement lorsqu'un client exécuté sur la machine
+# doit joindre PostgreSQL. Il ne change ni les paramètres TLS ni le port interne utilisé
+# entre conteneurs, et la publication reste limitée à 127.0.0.1.
 services:
   db:
     ports:

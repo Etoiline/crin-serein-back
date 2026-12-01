@@ -2,6 +2,10 @@
 
 Les tests PostgreSQL complètent ces contrôles en partant du schéma réellement
 migré. Ici, la suppression et les refus SQL ne reposent sur aucune route de soins.
+
+L'activation des clés étrangères SQLite est indispensable pour observer les cascades et
+restrictions déclarées. Ces tests isolent les invariants du stockage des validations de
+formulaire et des protections HTTP.
 """
 
 from collections.abc import Iterator

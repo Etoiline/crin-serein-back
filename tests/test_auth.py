@@ -4,6 +4,10 @@ Les tests traversent les vraies routes et dépendances : ils couvrent autant les
 parcours réussis que les refus publics, le stockage des secrets, les cookies,
 les quotas et la révocation. L'horloge est simulée pour l'expiration. SQLite suffit
 à ces contrats ; les courses SQL sont vérifiées dans test_auth_postgres.py.
+
+La réponse publique et l'état privé sont vérifiés conjointement, notamment après
+expiration, quota ou preuve refusée. Cela protège les parcours où une erreur HTTP
+correcte pourrait malgré tout laisser une session ou un lien utilisable en base.
 """
 
 from datetime import timedelta

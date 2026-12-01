@@ -2,6 +2,10 @@
 
 La table vide est créée par le rôle de migration. Les privilèges par défaut
 attribuent les droits CRUD au rôle API ; celui-ci n'acquiert aucun droit DDL.
+
+Les clés étrangères attachent les fiches à l'identité stable de leur responsable. Les
+contraintes de naissance conservent le niveau de précision connu, sans transformer une
+année seule en date complète lors du stockage.
 """
 
 import sqlalchemy as sa

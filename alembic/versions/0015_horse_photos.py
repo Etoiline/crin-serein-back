@@ -1,4 +1,9 @@
-"""Ajouter les photos privées sans modifier les fiches existantes."""
+"""Ajouter les photos privées sans modifier les fiches existantes.
+
+La contrainte de paire impose la présence simultanée des octets et de leur UUID de
+version. Les colonnes restent nulles pour les anciennes fiches ; le downgrade conserve
+les chevaux mais retire les photos stockées dans ces colonnes.
+"""
 
 import sqlalchemy as sa
 from alembic import op

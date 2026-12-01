@@ -3,6 +3,10 @@
 PostgreSQL normalise les accents avec ses fonctions natives, sans extension ni
 migration. SQLite utilise le même pliage dans les tests HTTP ; les tests PostgreSQL
 exercent séparément la compilation et les fonctions réellement utilisées en production.
+
+Les mots se combinent avec ET, mais chaque mot peut apparaître dans un champ différent
+parmi notes, produit et professionnel. Les caractères de motif SQL sont échappés pour
+conserver une recherche littérale dans le texte saisi.
 """
 
 from sqlalchemy import and_, or_, true

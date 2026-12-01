@@ -2,6 +2,10 @@
 
 Les dates passées restent autorisées pour reprendre un suivi déjà en retard.
 Une répétition ne fixe aucune cadence médicale ; l'utilisateur choisit la valeur.
+
+Le contrat distingue l'absence de soin de départ d'un dépassement de la plage de dates.
+Les sorties transportent aussi la source de la règle, afin que l'interface ouvre le bon
+réglage plutôt que de modifier un héritage comme une ligne indépendante.
 """
 
 import re

@@ -2,6 +2,10 @@
 
 AdminUser protège les lectures ; les modifications ajoutent CSRF et recontrôlent
 les droits sous verrou avant de confirmer une transaction.
+
+Les filtres sont appliqués avant le comptage et la pagination de la liste. Une
+activation, une rétrogradation ou une annulation de suppression passe par les services
+dédiés, pour ne pas contourner les règles de conservation des accès.
 """
 
 from typing import Annotated

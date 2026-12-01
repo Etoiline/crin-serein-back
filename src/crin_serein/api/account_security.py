@@ -7,6 +7,10 @@ ne consomme de lien. Les mutations finales invalident les anciens accès et
 renouvellent ce navigateur sans repousser son échéance absolue.
 La dépendance CSRF précède l'identification pour refuser une origine étrangère
 avant que la lecture du compte puisse actualiser l'activité de la session.
+
+Une preuve d'email partielle renvoie l'avancement de la demande, sans annoncer que
+l'adresse a changé. La session renouvelée n'est publiée qu'avec la mutation finale, afin
+que le navigateur ne conserve pas une identité devenue obsolète.
 """
 
 from datetime import timedelta

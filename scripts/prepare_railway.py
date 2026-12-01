@@ -3,6 +3,10 @@
 Les trois fichiers .env sont à importer dans les services Postgres, Api et Web.
 Le dossier de sortie doit être privé, ignoré par Git et encore inexistant. Aucune
 connexion réseau n'est ouverte et aucun secret du développement n'est réutilisé.
+
+La séparation des sorties Postgres, Api et Web documente les frontières entre services.
+La CA et les certificats correspondent à l'hôte privé choisi ; le secret de relais HTTP
+est distinct des mots de passe SQL et des identifiants publics de démo.
 """
 
 import argparse

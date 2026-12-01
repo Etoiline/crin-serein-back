@@ -3,6 +3,10 @@
 Les domaines privés et les contrôles de santé peuvent utiliser des familles
 différentes. asyncio force normalement IPV6_V6ONLY sur son écoute IPv6 ; fournir
 une socket déjà liée conserve ici le double accès sans ouvrir deux serveurs.
+
+La socket est créée avant Uvicorn, puis lui est transmise pour conserver le réglage de
+double pile. Les limites de connexions du serveur complètent les budgets applicatifs des
+corps HTTP, des conversions de photos et des calculs de mots de passe.
 """
 
 import os

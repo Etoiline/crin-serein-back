@@ -1,4 +1,9 @@
-"""Créer et restaurer le seul carnet partagé de la démo, sans toucher à une base réelle."""
+"""Créer et restaurer le seul carnet partagé de la démo, sans toucher à une base réelle.
+
+Les identités déterministes permettent de retrouver les objets fictifs entre deux
+restaurations. Le changement de jour est évalué en Europe/Paris ; la remise à zéro et
+les écritures du carnet se coordonnent avec le même verrou de démonstration.
+"""
 
 import asyncio
 import logging

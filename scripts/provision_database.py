@@ -1,4 +1,9 @@
-"""Séparer les rôles PostgreSQL et protéger le suivi Alembic sans supprimer les données."""
+"""Séparer les rôles PostgreSQL et protéger le suivi Alembic sans supprimer les données.
+
+Le rôle administrateur prépare les permissions, le rôle de migration possède le schéma
+et le rôle API utilise ses seules tables autorisées. Les privilèges par défaut assurent
+que les tables créées par les migrations suivantes héritent de cette séparation.
+"""
 
 import os
 import sys

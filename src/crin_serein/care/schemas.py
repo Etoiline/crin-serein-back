@@ -3,6 +3,10 @@
 POST et PUT utilisent une saisie complète, sans responsabilité ni identifiant
 libre. Les dates restent calendaires ; le jour courant suit la convention UTC
 déjà utilisée pour les chevaux. Le type Cure est vérifié depuis le catalogue SQL.
+
+Un prix absent, un montant nul et un prix positif représentent des saisies différentes.
+Les contraintes de longueur et de calendrier bornent l'entrée ; le service contrôle
+ensuite que le type référencé existe et autorise les champs propres à une cure.
 """
 
 import re

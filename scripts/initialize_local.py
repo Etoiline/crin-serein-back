@@ -1,4 +1,9 @@
-"""Générer les secrets et les certificats de développement sans les afficher ni les écraser."""
+"""Générer les secrets et les certificats de développement sans les afficher ni les écraser.
+
+L'initialisation prépare .env et les fichiers de .secrets avec des valeurs propres à la
+machine. Une relance doit préserver les identifiants déjà utilisés par un volume
+existant ; générer les fichiers n'applique pas les migrations de la base.
+"""
 
 import argparse
 import ipaddress

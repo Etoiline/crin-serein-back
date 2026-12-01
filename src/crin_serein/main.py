@@ -5,6 +5,11 @@ transport email pour les tests. Les routes gardent la logique des parcours ;
 ce module centralise leur protection contre le cache, le format des refus et
 le masquage des erreurs techniques. La fermeture libère le pool SQLAlchemy,
 sans créer ni supprimer les tables ou les données.
+
+La durée de vie de l'application encadre aussi les traitements périodiques et leur
+arrêt. Les ressources injectées dans les tests traversent les mêmes routes et
+protections ; seule leur implémentation est remplacée, sans charger la configuration
+privée de travail.
 """
 
 import asyncio

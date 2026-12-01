@@ -2,6 +2,10 @@
 
 Le compteur partagé ordonne les publications et sérialise publication et acceptation.
 Une correction mineure ne crée pas de nouvelle obligation pour les anciens inscrits.
+
+Le numéro de publication ordonne les textes, tandis que la révision protège l'édition
+d'un brouillon : ces compteurs ne sont pas interchangeables. Les preuves relient un
+compte et une version sans dépendre d'une session de navigateur particulière.
 """
 
 from datetime import datetime

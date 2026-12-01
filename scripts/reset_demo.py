@@ -1,4 +1,9 @@
-"""Restaurer explicitement les données fictives avec les mêmes garde-fous que le serveur."""
+"""Restaurer explicitement les données fictives avec les mêmes garde-fous que le serveur.
+
+Cette commande réutilise la restauration du domaine demo plutôt que de maintenir une
+seconde procédure SQL. Son usage suppose une configuration explicitement réservée à la
+démonstration ; le verrou commun coordonne son effet avec les écritures HTTP.
+"""
 
 from crin_serein.core.config import get_settings
 from crin_serein.db.session import create_database_engine

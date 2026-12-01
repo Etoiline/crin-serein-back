@@ -2,6 +2,10 @@
 
 Les modifications directes de rôle simulent l'outil d'exploitation de confiance.
 Elles interviennent après connexion pour prouver le contrôle des droits en base.
+
+Les parcours distinguent une session toujours valide d'un droit admin retiré depuis sa
+création. La recherche, le filtre et les totaux sont contrôlés ensemble pour empêcher
+qu'une page administrative expose une sélection incohérente.
 """
 
 from datetime import timedelta

@@ -4,6 +4,10 @@ Le script sert au workflow et à sa reproduction locale. Il copie les sources à
 relire, génère ses propres secrets, attribue un nom UUID aux ressources Docker
 et valide leur isolation avant tout démarrage ou nettoyage. Les migrations en
 aller-retour et les tests SQL ne touchent ainsi pas le volume de développement.
+
+La copie de sources exclut les secrets même s'ils étaient accidentellement suivis par
+Git. L'isolation du nom de projet, des volumes et des ports est vérifiée avant les
+commandes Docker ; le nettoyage reste attaché à cette pile temporaire.
 """
 
 import json

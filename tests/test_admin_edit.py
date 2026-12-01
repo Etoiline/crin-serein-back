@@ -2,6 +2,10 @@
 
 Les comptes, mots de passe et emails sont fictifs. Les scénarios vérifient aussi
 qu'une réactivation ne rétablit pas une ancienne session et qu'un admin reste accessible.
+
+Les réponses HTTP sont rapprochées de l'état réellement persisté : un refus ne doit ni
+changer le rôle ni rouvrir les accès. Le contrôle du dernier administrateur doit
+s'appliquer également quand l'appelant modifie son propre compte.
 """
 
 from typing import cast

@@ -3,6 +3,10 @@
 Le registre exporté doit être stocké hors des sauvegardes PostgreSQL restaurées,
 avec accès restreint et rotation de trente jours. Aucune commande ne lit ni
 n'envoie les carnets. replay doit précéder la réouverture d'une base restaurée.
+
+Le registre sert à réappliquer les effacements après restauration d'une sauvegarde, sans
+réintroduire les comptes concernés. Il complète le traitement des échéances et ne
+remplace ni la sauvegarde du carnet ni la politique de rétention de l'hébergeur.
 """
 
 import argparse

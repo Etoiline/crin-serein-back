@@ -2,6 +2,10 @@
 
 Les montants utilisent un décimal exact. Aucun prix par défaut ne transforme
 un ancien soin sans montant en soin gratuit ; sa nouvelle colonne reste NULL.
+
+La nullabilité préserve la différence entre un montant inconnu et zéro euro. La
+contrainte SQL complète la validation du contrat HTTP ; le retrait de cette colonne lors
+d'un downgrade retire aussi les prix qui y ont été renseignés.
 """
 
 import sqlalchemy as sa

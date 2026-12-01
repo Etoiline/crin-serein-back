@@ -4,6 +4,10 @@ La session a été contrôlée par les dépendances HTTP, mais une récupératio
 intervenir entre ce contrôle et la mutation. Ces fonctions relisent le compte et
 la session sous verrou, dans cet ordre, avant de comparer le mot de passe actuel
 ou de consommer une preuve. La route garde la responsabilité du commit final.
+
+L'ordre compte puis session doit rester commun aux opérations concurrentes pour limiter
+les interblocages. Une réauthentification échouée ne doit modifier ni les coordonnées ni
+les preuves en attente.
 """
 
 from datetime import datetime, timedelta

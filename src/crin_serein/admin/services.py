@@ -2,6 +2,10 @@
 
 Le verrou transactionnel PostgreSQL sérialise les écritures de cette fonctionnalité.
 Les comptes puis la session sont relus sous verrou avant tout changement de droit.
+
+Cette sérialisation protège notamment deux administrateurs qui se désactivent
+simultanément : chaque décision doit tenir compte de la dernière écriture confirmée. La
+révocation des accès accompagne le changement dans la même transaction.
 """
 
 from uuid import UUID

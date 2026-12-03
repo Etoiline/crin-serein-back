@@ -41,21 +41,24 @@ def current_terms(database: Session) -> TermsVersion | None:
 
 
 def acceptance_required(database: Session, user_id: UUID) -> bool:
-    """Comparer la dernière acceptation du compte au dernier changement important."""
-    required = database.scalar(
+    """Comparer les deux seuils dans une seule instruction, sans cache contractuel.
+
+    Les numéros publiés sont strictement positifs. Le zéro représente donc l'absence
+    de publication ou d'accord et laisse le premier administrateur publier les CGU.
+    Les sous-requêtes partagent le même instantané SQL pour cette comparaison.
+    """
+    required = (
         select(func.max(TermsVersion.publication_number)).where(
             TermsVersion.requires_acceptance.is_(True), TermsVersion.published_at.is_not(None)
         )
-    )
-    if required is None:
-        # Le premier administrateur doit pouvoir publier le texte initial.
-        return False
-    accepted = database.scalar(
+    ).scalar_subquery()
+    accepted = (
         select(func.max(TermsVersion.publication_number))
         .join(TermsAcceptance, TermsAcceptance.terms_version_id == TermsVersion.id)
         .where(TermsAcceptance.user_id == user_id)
+        .scalar_subquery()
     )
-    return accepted is None or accepted < required
+    return bool(database.scalar(select(func.coalesce(accepted, 0) < func.coalesce(required, 0))))
 
 
 def account_terms(database: Session, user: User) -> TermsStatus:

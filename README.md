@@ -424,6 +424,32 @@ d'administration utilisent les aides email directement, sans importer `api/auth.
 Les tests d'horloge et de concurrence remplacent les fonctions du service réellement
 exécuté, tout en continuant à traverser les routes HTTP.
 
+## Lectures privées et coût SQL
+
+L'identification lit le compte et sa session dans une même jointure. Le renouvellement
+d'activité reste un `UPDATE` conditionnel suivi d'un commit avant la route : une session
+révoquée ou expirée entre la lecture et cette écriture est refusée.
+
+Chaque requête possède sa session SQLAlchemy. Pour `GET` et `HEAD`, le commit d'activité
+conserve les objets déjà vérifiés afin d'éviter leur rechargement implicite ; la requête
+suivante relit toujours la base. Les écritures gardent l'expiration ORM après commit et
+les opérations sensibles conservent leurs relectures sous verrou. Le contrôle des CGU
+compare le seuil publié et le dernier accord dans une seule instruction SQL, sans cache.
+
+Les tests HTTP sur base SQLite éphémère, avec des CGU publiées et acceptées, couvrent les
+budgets suivants, hors commandes de transaction :
+
+| Lecture sans filtre | Avant | Après |
+| --- | --- | --- |
+| Liste de chevaux vide `/horses` | 8 | 5 |
+| Session `/auth/me` | 7 | 3 |
+| Liste administrative `/admin/users` | 8 | 5 |
+
+Ces nombres incluent les contrôles d'accès, l'activité et les données de la page. Ils ne
+constituent pas une mesure de latence PostgreSQL. `tests/test_private_read_queries.py`
+vérifie ces plafonds, la persistance de l'activité et une révocation confirmée depuis une
+autre connexion avant le renouvellement.
+
 ## Dépôts associés
 
 - [Application web](https://github.com/Etoiline/crin-serein-front)

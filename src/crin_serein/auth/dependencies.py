@@ -3,7 +3,7 @@
 FastAPI résout ces dépendances avant d'appeler la route et réutilise la même
 session SQLAlchemy pour une requête. CSRF protège les écritures, y compris les
 formulaires publics ; CurrentUser identifie le compte autorisé pour les lectures
-privées et pour les futurs contrôles de propriété des données métier.
+privées et les contrôles de propriété des données métier.
 
 Les alias typés rendent les prérequis visibles dans la signature des routes.
 L'identification, le rôle administrateur et l'accord aux CGU sont des contrôles
@@ -20,8 +20,8 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from crin_serein.auth.models import AuthSession, User
-from crin_serein.auth.security import now_utc
-from crin_serein.auth.services import auth_error, find_session
+from crin_serein.auth.security import TOKEN_PATTERN, now_utc, token_digest
+from crin_serein.auth.services import auth_error, find_session, is_session_valid
 from crin_serein.core.config import Settings
 from crin_serein.db.session import get_session
 
@@ -91,21 +91,29 @@ def get_current_user(request: Request, database: Database, settings: AuthSetting
     Le cookie est validé en base : aucun user_id fourni par le client ne donne de
     droit. Tous les refus renvoient le même code unauthenticated. L'activité est
     écrite avec des prédicats SQL qui recontrôlent la validité de la session, puis
-    confirmée avant la route. Le futur owner_id proviendra du User retourné ici.
+    confirmée avant la route. Le responsable provient du User lu dans cette requête.
+    Une jointure charge compte et session ensemble ; populate_existing empêche de
+    réutiliser un état ORM antérieur, notamment après la dépendance CSRF d'un POST.
     """
     now = now_utc()
-    current = find_session(database, request.cookies.get(settings.auth_cookie_name), now)
     failure = auth_error(401, "unauthenticated", "Connectez-vous pour accéder à votre espace.")
-    if current is None or current.user_id is None:
+    raw_token = request.cookies.get(settings.auth_cookie_name)
+    if raw_token is None or not TOKEN_PATTERN.fullmatch(raw_token):
         raise failure
-    user = database.scalar(
-        select(User).where(
-            User.id == current.user_id,
+    identity = database.execute(
+        select(AuthSession, User)
+        .join(User, User.id == AuthSession.user_id)
+        .where(
+            AuthSession.token_hash == token_digest(raw_token),
             User.is_active.is_(True),
             User.email_verified_at.is_not(None),
         )
-    )
-    if user is None:
+        .execution_options(populate_existing=True)
+    ).one_or_none()
+    if identity is None:
+        raise failure
+    current, user = identity
+    if not is_session_valid(current, now):
         raise failure
     # La session peut être révoquée entre sa lecture et cette écriture, par exemple
     # par une récupération dans un autre navigateur. Les prédicats sont réévalués
@@ -126,7 +134,9 @@ def get_current_user(request: Request, database: Database, settings: AuthSetting
     if touched is None:
         raise failure
     # Confirmer l'activité rend la nouvelle limite d'inactivité visible aux autres
-    # workers. La route /me réutilise cet objet pour exposer les échéances à jour.
+    # workers. Pour GET/HEAD, la session de requête conserve ces objets après commit :
+    # /me et les gardes n'ont pas à les recharger. Les écritures gardent l'expiration
+    # ORM habituelle et leurs relectures sous verrou restent obligatoires.
     database.commit()
     request.state.auth_session = current
     return user

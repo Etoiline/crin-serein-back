@@ -57,7 +57,14 @@ def get_rate_limit_engine(request: Request) -> Engine:
     return cast(Engine, request.app.state.rate_limit_engine)
 
 
-def get_session(engine: Annotated[Engine, Depends(get_engine)]) -> Iterator[Session]:
-    """Fermer la session après la requête ; les services décideront de leurs commits."""
-    with Session(engine) as session:
+def get_session(
+    request: Request, engine: Annotated[Engine, Depends(get_engine)]
+) -> Iterator[Session]:
+    """Isoler la session par requête et conserver l'identité des seules lectures HTTP.
+
+    GET/HEAD confirment l'activité avant les données métier sans expirer les objets
+    déjà vérifiés. Il n'existe aucun cache entre requêtes : chaque appel relit la base.
+    Les écritures gardent l'expiration après commit et leurs contrôles sous verrou.
+    """
+    with Session(engine, expire_on_commit=request.method not in {"GET", "HEAD"}) as session:
         yield session

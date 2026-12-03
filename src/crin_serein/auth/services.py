@@ -102,6 +102,15 @@ def limit_ip(request: Request, action: str, maximum: int, seconds: int, now: dat
         raise auth_error(429, "rate_limited", "Trop de tentatives. Réessayez plus tard.", seconds)
 
 
+def is_session_valid(current: AuthSession, now: datetime) -> bool:
+    """Partager les bornes de validité entre les lectures CSRF et l'identification privée."""
+    return (
+        current.revoked_at is None
+        and as_utc(current.expires_at) > now
+        and as_utc(current.last_seen_at) + timedelta(seconds=current.idle_seconds) > now
+    )
+
+
 def find_session(database: Session, raw_token: str | None, now: datetime) -> AuthSession | None:
     """Retrouver une session encore valable à partir du secret porté par le cookie.
 
@@ -115,12 +124,7 @@ def find_session(database: Session, raw_token: str | None, now: datetime) -> Aut
     current = database.scalar(
         select(AuthSession).where(AuthSession.token_hash == token_digest(raw_token))
     )
-    if current is None or current.revoked_at is not None:
-        return None
-    if (
-        as_utc(current.expires_at) <= now
-        or as_utc(current.last_seen_at) + timedelta(seconds=current.idle_seconds) <= now
-    ):
+    if current is None or not is_session_valid(current, now):
         return None
     return current
 

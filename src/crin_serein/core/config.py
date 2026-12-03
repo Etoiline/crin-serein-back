@@ -86,6 +86,13 @@ class Settings(BaseSettings):
     # minutes ; la première confirmation ne prolonge pas l'échéance de la demande.
     email_change_token_seconds: int = Field(default=1800, gt=0)
 
+    # Les quotas n'effacent aucune autre ligne pendant leur incrément. Une tâche
+    # indépendante retire un lot expiré par minute, même sans transport email et
+    # en démo ; sa désactivation permet de confier la purge à un ordonnanceur externe.
+    rate_limit_cleanup_enabled: bool = True
+    rate_limit_cleanup_interval_seconds: int = Field(default=60, ge=1, le=3600)
+    rate_limit_cleanup_batch_size: int = Field(default=1000, ge=1, le=10000)
+
     # disabled refuse les parcours nécessitant un email. local cible la capture
     # Mailpit ; smtp utilise STARTTLS vérifié. Le mot de passe peut être fourni par
     # environnement ou par fichier monté, avec une seule source pour éviter l'ambiguïté.

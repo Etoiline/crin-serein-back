@@ -24,6 +24,7 @@ from crin_serein.api.reminders import router as reminders_router
 from crin_serein.api.terms import router as terms_router
 from crin_serein.auth.deletion import deletion_loop
 from crin_serein.auth.emails import EmailSender, SmtpEmailSender
+from crin_serein.auth.maintenance import rate_limit_cleanup_loop
 from crin_serein.core.config import Settings, get_settings
 from crin_serein.core.errors import configure_exception_handlers
 from crin_serein.core.middleware import configure_http_middleware
@@ -79,6 +80,13 @@ def create_app(
             and configuration.email_mode != "disabled"
             else None
         )
+        # Les compteurs expirent aussi sans email et en démo. Leur maintenance
+        # possède son propre réglage et ne réserve aucune connexion du pool quotas.
+        cleanup_worker = (
+            asyncio.create_task(rate_limit_cleanup_loop(database_engine, configuration, stopped))
+            if configuration.rate_limit_cleanup_enabled
+            else None
+        )
         try:
             yield
         finally:
@@ -87,6 +95,8 @@ def create_app(
                 await worker
             if demo_worker is not None:
                 await demo_worker
+            if cleanup_worker is not None:
+                await cleanup_worker
             if rate_limit_engine is not database_engine:
                 rate_limit_engine.dispose()
             database_engine.dispose()

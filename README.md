@@ -413,6 +413,7 @@ L'assemblage HTTP et les parcours publics sont répartis selon leurs responsabil
 | `auth/session_services.py` | Préparation CSRF, connexion et déconnexion |
 | `auth/recovery_services.py` | Demande de récupération et remplacement confirmé du mot de passe |
 | `auth/services.py` | Primitives communes de session, lien, quota et révocation |
+| `auth/maintenance.py` | Purge périodique des compteurs expirés par lots bornés |
 | `auth/notifications.py` | Composition et planification des messages après commit |
 | `core/middleware.py` | Relais authentifié, en-têtes privés, délai public et ordre des protections |
 | `core/errors.py` et `core/http_paths.py` | Rendu des erreurs et sélection des champs publics par chemin |
@@ -423,6 +424,37 @@ messages ne sont planifiés qu'après confirmation. Les routeurs de compte et
 d'administration utilisent les aides email directement, sans importer `api/auth.py`.
 Les tests d'horloge et de concurrence remplacent les fonctions du service réellement
 exécuté, tout en continuant à traverser les routes HTTP.
+
+## Quotas et maintenance des compteurs
+
+Chaque contrôle de quota exécute un seul `INSERT ... ON CONFLICT ... RETURNING`,
+contre un `DELETE` global suivi de cet incrément auparavant. L'écriture atomique et
+son commit autonome sont conservés ; une fenêtre expirée repart à un dès la demande
+suivante, même si sa ligne n'a pas encore été purgée. Les refus restent comptabilisés
+et les limites IP, email et démo gardent leurs seuils et durées.
+
+`auth/maintenance.py` nettoie les compteurs avec le pool métier, sans utiliser les
+connexions réservées aux quotas. `RATE_LIMIT_CLEANUP_ENABLED=true` active cette tâche
+au démarrage, indépendamment de `ACCOUNT_JOBS_ENABLED`, du transport email et du mode
+démo. Elle s'arrête avant la fermeture des moteurs SQL. Elle retire au maximum
+`RATE_LIMIT_CLEANUP_BATCH_SIZE=1000` lignes par passage, puis attend
+`RATE_LIMIT_CLEANUP_INTERVAL_SECONDS=60` secondes. Un retard se résorbe sur plusieurs
+passages ; une panne est signalée sans paramètres SQL et retentée au prochain passage.
+Ces bornes s'appliquent à chaque processus API ; plusieurs workers peuvent donc
+nettoyer simultanément des lots distincts.
+
+La sélection utilise l'index d'expiration existant, sans migration. Sur PostgreSQL,
+`FOR UPDATE SKIP LOCKED` évite d'attendre les compteurs déjà verrouillés et coordonne
+les workers. La suppression recontrôle l'expiration pour préserver une fenêtre
+renouvelée. Le traitement des suppressions de comptes ne purge plus ces compteurs.
+Les paramètres acceptent un intervalle de 1 à 3 600 secondes et un lot de 1 à 10 000
+lignes ; désactiver la tâche intégrée suppose de prévoir un nettoyage externe.
+
+`tests/test_rate_limit_maintenance.py` vérifie le coût SQL, les bornes d'expiration,
+les lots, le renouvellement concurrent, la reprise après panne et le cycle de vie.
+Le scénario dédié de `tests/test_auth_postgres.py` vérifie les verrous sur le moteur
+réel. Les autres applications de test désactivent la tâche automatique, y compris
+l'API de santé de la pile CI, pour laisser ces scénarios piloter leur horloge.
 
 ## Lectures privées et coût SQL
 

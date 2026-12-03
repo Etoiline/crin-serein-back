@@ -51,6 +51,9 @@ def settings(tmp_path: Path) -> Settings:
         postgres_password=SecretStr("test-only-placeholder"),
         postgres_password_file=None,
         postgres_sslrootcert=certificate,
+        # Les scénarios HTTP contrôlent leurs propres transactions SQLite ; les
+        # tests de maintenance activent explicitement la tâche et son horloge.
+        rate_limit_cleanup_enabled=False,
     )
 
 

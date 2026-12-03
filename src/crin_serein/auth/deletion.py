@@ -24,7 +24,6 @@ from crin_serein.auth.emails import EmailSender
 from crin_serein.auth.models import (
     AccountErasure,
     AccountToken,
-    AuthRateLimit,
     AuthSession,
     EmailChangeRequest,
     User,
@@ -198,7 +197,6 @@ def process_account_deletions(
                 logger.error("Impossible de programmer la reprise d'une suppression de compte.")
     with Session(engine) as database:
         database.execute(delete(AccountErasure).where(AccountErasure.expires_at <= instant))
-        database.execute(delete(AuthRateLimit).where(AuthRateLimit.expires_at <= instant))
         database.commit()
     return processed
 

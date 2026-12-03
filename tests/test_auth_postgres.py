@@ -13,19 +13,20 @@ des preuves et la cohérence des changements confirmés sous concurrence.
 import os
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Barrier, Event
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, create_engine, delete, select, text
+from sqlalchemy import Connection, Engine, create_engine, delete, event, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from crin_serein.api import account_security
 from crin_serein.auth import session_services
+from crin_serein.auth.maintenance import purge_expired_rate_limits
 from crin_serein.auth.models import AuthRateLimit, AuthSession, User
 from crin_serein.auth.security import hash_password, now_utc, token_digest, verify_password
 from crin_serein.auth.services import rate_allowed, revoke_account_access
@@ -50,6 +51,50 @@ pytestmark = [
         reason="Lancer database-tests pour PostgreSQL",
     ),
 ]
+
+
+def test_quota_cleanup_skips_locked_counters_and_revisits_them(pg_engine: Engine) -> None:
+    """Un compteur retenu par une autre transaction n'empêche pas de purger son voisin."""
+    # Une borne ancienne isole ces lignes des compteurs courants des autres tests.
+    now = datetime(1970, 1, 1, tzinfo=UTC)
+    label = uuid4().hex
+    locked_key, free_key, live_key = [
+        token_digest(f"cleanup:{label}:{index}") for index in range(3)
+    ]
+    keys = [locked_key, free_key, live_key]
+
+    def bound_lock_wait(connection: Connection) -> None:
+        """Faire échouer rapidement le scénario si SKIP LOCKED venait à disparaître."""
+        connection.exec_driver_sql("SET LOCAL lock_timeout = '2s'")
+
+    event.listen(pg_engine, "begin", bound_lock_wait)
+    try:
+        with Session(pg_engine) as database, database.begin():
+            database.add_all(
+                [
+                    AuthRateLimit(
+                        key=locked_key, attempts=1, expires_at=now - timedelta(seconds=2)
+                    ),
+                    AuthRateLimit(key=free_key, attempts=1, expires_at=now - timedelta(seconds=1)),
+                    AuthRateLimit(key=live_key, attempts=1, expires_at=now + timedelta(seconds=1)),
+                ]
+            )
+        with Session(pg_engine) as owner:
+            owner.execute(
+                select(AuthRateLimit).where(AuthRateLimit.key == locked_key).with_for_update()
+            ).scalar_one()
+            assert purge_expired_rate_limits(pg_engine, 2, now) == 1
+            assert owner.get(AuthRateLimit, locked_key) is not None
+            assert owner.get(AuthRateLimit, free_key) is None
+        # La fermeture de la première transaction libère le compteur resté expiré.
+        assert purge_expired_rate_limits(pg_engine, 2, now) == 1
+        assert purge_expired_rate_limits(pg_engine, 2, now) == 0
+        with Session(pg_engine) as database:
+            assert database.get(AuthRateLimit, live_key) is not None
+    finally:
+        event.remove(pg_engine, "begin", bound_lock_wait)
+        with Session(pg_engine) as database, database.begin():
+            database.execute(delete(AuthRateLimit).where(AuthRateLimit.key.in_(keys)))
 
 
 @pytest.fixture

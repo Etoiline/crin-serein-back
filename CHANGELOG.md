@@ -1,5 +1,6 @@
 # Changelog
 
+- Move expired rate-limit cleanup out of quota checks into bounded periodic maintenance, including demo mode.
 - Reduce SQL round trips for private reads while preserving session revocation, activity updates, and current terms checks.
 - Separate public authentication workflows, shared email helpers, HTTP middleware, and error handlers while preserving API contracts.
 - Expand French documentation for backend modules, migrations, tests, and deployment configuration without changing application logic.

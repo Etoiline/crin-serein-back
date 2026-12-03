@@ -80,8 +80,9 @@ def rate_allowed(
     # faux ou si la transaction principale annule plus tard ses changements.
     # L'appelant fournit le pool réservé aux quotas : conserver leur commit
     # indépendant ne doit jamais attendre une deuxième connexion du pool métier.
+    # L'UPSERT réinitialise lui-même une fenêtre expirée ; la purge globale est
+    # confiée à la maintenance pour ne pas parcourir la table à chaque tentative.
     with Session(engine) as counters:
-        counters.execute(delete(AuthRateLimit).where(AuthRateLimit.expires_at <= now))
         attempts = counters.execute(counted).scalar_one()
         counters.commit()
     return attempts <= maximum

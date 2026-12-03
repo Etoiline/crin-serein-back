@@ -17,11 +17,11 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from crin_serein.admin.schemas import AdminUserInput, AdminUserView, UserListView
 from crin_serein.admin.services import lock_admin_changes, update_user_access
-from crin_serein.api.auth import queue_email
 from crin_serein.auth.account_services import lock_account
 from crin_serein.auth.dependencies import AdminUser, AuthSettings, CsrfSession, Database
 from crin_serein.auth.email_templates import EmailContent
 from crin_serein.auth.models import User
+from crin_serein.auth.notifications import queue_email
 from crin_serein.auth.schemas import ErrorView, UserRole
 from crin_serein.auth.security import now_utc
 from crin_serein.auth.services import auth_error

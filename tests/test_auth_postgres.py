@@ -24,7 +24,8 @@ from sqlalchemy import Engine, create_engine, delete, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from crin_serein.api import account_security, auth
+from crin_serein.api import account_security
+from crin_serein.auth import session_services
 from crin_serein.auth.models import AuthRateLimit, AuthSession, User
 from crin_serein.auth.security import hash_password, now_utc, token_digest, verify_password
 from crin_serein.auth.services import rate_allowed, revoke_account_access
@@ -110,7 +111,7 @@ def test_login_rechecks_credentials_after_concurrent_account_changes(
     ) as client:
         headers = csrf_headers(client)
         try:
-            monkeypatch.setattr(auth, "verify_password", paused_verification)
+            monkeypatch.setattr(session_services, "verify_password", paused_verification)
             with ThreadPoolExecutor(max_workers=1) as workers:
                 pending = workers.submit(
                     client.post,

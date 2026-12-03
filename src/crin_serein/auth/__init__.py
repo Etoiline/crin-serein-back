@@ -1,10 +1,11 @@
-"""Regrouper les mécanismes d'authentification indépendants des routes HTTP.
+"""Regrouper les mécanismes et parcours de compte derrière les contrats HTTP.
 
-models décrit les tables ; schemas définit les contrats publics ; security porte
-la cryptographie ; services gère les transitions en base ; dependencies contrôle
-les requêtes ; emails isole le transport. Les parcours HTTP sont dans api/auth.py.
+registration_services, session_services et recovery_services coordonnent les parcours
+publics et leurs transactions. services fournit les primitives communes de session,
+preuve et quota ; dependencies contrôle les prérequis HTTP. models et schemas séparent
+le stockage des données acceptées ou exposées, et security porte la cryptographie.
 
-Les coordonnées privées, l'export et la suppression différée prolongent ce domaine dans
-des modules spécialisés. Les appels métier reçoivent leurs ressources explicitement, ce
-qui permet d'exercer les mêmes parcours avec une base et une boîte email fictives.
+notifications compose et planifie les messages, email_templates leur applique le gabarit
+et emails assure la remise. Les coordonnées privées, l'export et la suppression différée
+gardent leurs modules spécialisés. Toutes les ressources restent injectables en test.
 """

@@ -95,10 +95,12 @@ def test_only_authenticated_proxy_can_supply_client_ip(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Refuser les appels directs et les faux X-Forwarded-For, puis employer l'IP du relais."""
-    from crin_serein.api import auth
+    from crin_serein.auth import session_services
 
     seen: list[str] = []
-    monkeypatch.setattr(auth, "limit_ip", lambda request, *_: seen.append(request.client.host))
+    monkeypatch.setattr(
+        session_services, "limit_ip", lambda request, *_: seen.append(request.client.host)
+    )
     configuration = settings.model_copy(update={"trusted_proxy_secret": SecretStr("s" * 40)})
     with TestClient(create_app(configuration, database_engine)) as client:
         assert client.get("/health/ready").status_code == 200

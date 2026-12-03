@@ -391,8 +391,9 @@ le [guide commun](https://github.com/Etoiline/crin-serein-doc/blob/dev/guides/ve
 ## Lire le code commenté
 
 Chaque fichier Python précise son rôle, ses dépendances et les invariants à préserver.
-Les routes de `src/crin_serein/api/` relient les contrats et les services, puis confirment
-leurs écritures ; les modèles décrivent le stockage et les schémas sélectionnent les
+Les routes de `src/crin_serein/api/` relient les dépendances, les contrats et les services.
+Les parcours publics d'authentification confirment leurs écritures dans les services
+spécialisés ; les modèles décrivent le stockage et les schémas sélectionnent les
 données acceptées ou exposées. Les commentaires distinguent notamment les contrôles
 de propriété, les verrous et les transactions autonomes des quotas.
 
@@ -400,6 +401,28 @@ Les migrations expliquent la transition historique et les limites du retour de s
 Les tests précisent ce qu'ils démontrent avec SQLite ou PostgreSQL, et les configurations
 décrivent les frontières de réseau et de secrets. Le verrou Poetry conserve uniquement
 des explications dans son en-tête : ses résolutions restent générées par l'outil.
+
+L'assemblage HTTP et les parcours publics sont répartis selon leurs responsabilités :
+
+| Module | Responsabilité |
+| --- | --- |
+| `main.py` | Fabrique d'application, ressources injectées, traitements périodiques et arrêt |
+| `api/auth.py` | Routes publiques, signatures, dépendances de sécurité et statuts HTTP |
+| `api/auth_responses.py` | Contrats OpenAPI communs à l'authentification et aux coordonnées privées |
+| `auth/registration_services.py` | Inscription, renvoi de preuve et confirmation avec accord CGU |
+| `auth/session_services.py` | Préparation CSRF, connexion et déconnexion |
+| `auth/recovery_services.py` | Demande de récupération et remplacement confirmé du mot de passe |
+| `auth/services.py` | Primitives communes de session, lien, quota et révocation |
+| `auth/notifications.py` | Composition et planification des messages après commit |
+| `core/middleware.py` | Relais authentifié, en-têtes privés, délai public et ordre des protections |
+| `core/errors.py` et `core/http_paths.py` | Rendu des erreurs et sélection des champs publics par chemin |
+
+Les services de parcours reçoivent la session SQL, les réglages et le contexte de la
+demande. Ils conservent l'ordre des quotas autonomes, des verrous et des commits ; les
+messages ne sont planifiés qu'après confirmation. Les routeurs de compte et
+d'administration utilisent les aides email directement, sans importer `api/auth.py`.
+Les tests d'horloge et de concurrence remplacent les fonctions du service réellement
+exécuté, tout en continuant à traverser les routes HTTP.
 
 ## Dépôts associés
 

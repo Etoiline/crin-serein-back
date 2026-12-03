@@ -19,8 +19,7 @@ from fastapi import APIRouter, BackgroundTasks, Request, Response
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 
-from crin_serein.api.auth import EMAIL_MESSAGE, email_duration, queue_email, require_email_transport
-from crin_serein.api.auth import router as auth_router
+from crin_serein.api.auth_responses import AUTH_RESPONSES
 from crin_serein.auth.account_services import (
     email_change_view,
     lock_account,
@@ -30,6 +29,12 @@ from crin_serein.auth.account_services import (
 from crin_serein.auth.dependencies import AuthSettings, CsrfSession, CurrentUser, Database
 from crin_serein.auth.email_templates import EmailAction, EmailContent
 from crin_serein.auth.models import EmailChangeRequest, User
+from crin_serein.auth.notifications import (
+    EMAIL_MESSAGE,
+    email_duration,
+    queue_email,
+    require_email_transport,
+)
 from crin_serein.auth.schemas import (
     AuthView,
     EmailChangeConfirmView,
@@ -58,7 +63,7 @@ from crin_serein.auth.services import (
 )
 from crin_serein.db.session import get_rate_limit_engine
 
-router = APIRouter(prefix="/auth", tags=["Sécurité du compte"], responses=auth_router.responses)
+router = APIRouter(prefix="/auth", tags=["Sécurité du compte"], responses=AUTH_RESPONSES)
 
 
 @router.post("/password/change", response_model=AuthView)

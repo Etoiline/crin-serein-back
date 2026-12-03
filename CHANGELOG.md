@@ -1,5 +1,6 @@
 # Changelog
 
+- Separate public authentication workflows, shared email helpers, HTTP middleware, and error handlers while preserving API contracts.
 - Expand French documentation for backend modules, migrations, tests, and deployment configuration without changing application logic.
 
 ## 0.5.1 - 2026-10-28

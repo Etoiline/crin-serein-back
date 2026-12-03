@@ -9,7 +9,6 @@ from fastapi import APIRouter, BackgroundTasks, Request, Response
 from sqlalchemy import func, select
 
 from crin_serein.admin.services import ensure_other_admin, lock_admin_changes
-from crin_serein.api.auth import require_email_transport
 from crin_serein.auth.account_services import lock_account, reauthenticate
 from crin_serein.auth.data_export import build_data_export
 from crin_serein.auth.data_schemas import (
@@ -20,6 +19,7 @@ from crin_serein.auth.data_schemas import (
 )
 from crin_serein.auth.deletion import DELETION_DELAY, process_account_deletions
 from crin_serein.auth.dependencies import AuthSettings, CsrfSession, CurrentUser, Database
+from crin_serein.auth.notifications import require_email_transport
 from crin_serein.auth.schemas import ErrorView
 from crin_serein.auth.security import as_utc, now_utc
 from crin_serein.auth.services import auth_error, limit_ip, revoke_account_access

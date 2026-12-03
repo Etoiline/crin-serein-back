@@ -1,14 +1,13 @@
 """Fournir les opérations réutilisables des parcours d'authentification.
 
 Les fonctions de session et de lien préparent les changements dans la transaction
-SQLAlchemy fournie ; la route décide quand la confirmer avec commit. Une erreur
-laisse ainsi les changements de mot de passe, de lien et de révocation être annulés
-ensemble. Seuls les compteurs ont une transaction indépendante, afin de compter
+SQLAlchemy fournie ; le parcours appelant décide quand la confirmer avec commit.
+Une erreur laisse ainsi les changements de mot de passe, de lien et de révocation
+être annulés ensemble. Seuls les compteurs ont une transaction indépendante, afin de compter
 également les demandes qui se terminent par un refus.
 
-Les opérations de session, de preuve et de révocation peuvent être combinées par
-plusieurs routes. Un service qui ajoute ou modifie une ligne ne constitue donc pas, à
-lui seul, une confirmation de sauvegarde pour le navigateur.
+Les routes et les services de parcours combinent ces primitives. Une modification
+préparée ne constitue pas encore une confirmation de sauvegarde pour le navigateur.
 """
 
 from datetime import datetime, timedelta
@@ -136,13 +135,13 @@ def create_session(
     previous: AuthSession | None = None,
     absolute_expires_at: datetime | None = None,
 ) -> AuthSession:
-    """Préparer une nouvelle session et son cookie, puis laisser la route confirmer.
+    """Préparer une nouvelle session et son cookie, puis laisser l'appelant confirmer.
 
     À la connexion, previous est révoquée et les secrets de session et CSRF sont
     renouvelés pour éviter la fixation d'un identifiant anonyme. Sans user, seul
     un contexte CSRF de courte durée est créé. Les durées dépendent du mode choisi
     et sont enregistrées dans la ligne. Le cookie est ajouté à la réponse, mais
-    la route doit réussir son commit avant de retourner une réponse de succès.
+    le parcours doit réussir son commit avant de retourner une réponse de succès.
     absolute_expires_at plafonne une rotation privée à l'échéance d'origine,
     pour qu'un changement de coordonnées n'allonge pas la connexion existante.
     """
@@ -251,7 +250,7 @@ def consume_token(database: Session, raw: str, purpose: str, now: datetime) -> U
     L'empreinte et l'usage doivent correspondre. Le verrou du compte sérialise les
     confirmations et connexions concurrentes ; l'UPDATE conditionnel contrôle que
     le lien n'est ni utilisé ni expiré et ne peut réussir qu'une fois. Le commit
-    appartient à la route : si sa suite refuse le mot de passe, la consommation
+    appartient au parcours appelant : si sa suite refuse le mot de passe, la consommation
     est annulée avec le reste. Tous les liens inutilisables ont le même refus.
     """
     digest = token_digest(raw)
@@ -292,7 +291,7 @@ def consume_token(database: Session, raw: str, purpose: str, now: datetime) -> U
 def revoke_account_access(database: Session, user: User, now: datetime) -> None:
     """Invalider tous les accès du compte sans confirmer une transaction séparée.
 
-    La route change le mot de passe, vérifie l'email ou désactive le compte dans
+    Le parcours change le mot de passe, vérifie l'email ou désactive le compte dans
     cette même transaction.
     Son commit rend ces opérations visibles ensemble : aucune ancienne session
     ou ancien lien ne doit rester utilisable après une récupération réussie.

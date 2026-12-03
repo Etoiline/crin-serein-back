@@ -400,7 +400,7 @@ def test_session_expiration_is_enforced_by_server(
     """
     register_verified(auth_client, mailbox)
     base = now_utc()
-    with patch("crin_serein.api.auth.now_utc", return_value=base):
+    with patch("crin_serein.auth.session_services.now_utc", return_value=base):
         response = login(auth_client, remember=remember)
     assert response.status_code == 200
     if remember:
@@ -461,7 +461,9 @@ def test_links_expire_have_separate_purposes_and_do_not_mutate_on_get(
     )
     post(auth_client, "/auth/password-reset/request", {"email": "laura@example.com"})
     reset = mailbox.token()
-    with patch("crin_serein.api.auth.now_utc", return_value=now_utc() + timedelta(minutes=31)):
+    with patch(
+        "crin_serein.auth.recovery_services.now_utc", return_value=now_utc() + timedelta(minutes=31)
+    ):
         assert (
             post(
                 auth_client,

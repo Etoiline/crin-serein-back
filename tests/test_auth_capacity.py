@@ -22,8 +22,7 @@ from sqlalchemy import Engine, create_engine, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from crin_serein.api import auth
-from crin_serein.auth import security, services
+from crin_serein.auth import security, services, session_services
 from crin_serein.auth.models import AccountToken, AuthRateLimit
 from crin_serein.auth.services import limit_ip
 from crin_serein.core.config import Settings
@@ -70,11 +69,11 @@ def test_login_quotas_progress_when_request_pool_is_full(
             ready.wait(timeout=10)
         limit_ip(request, action, maximum, seconds, now)
 
-    monkeypatch.setattr(auth, "limit_ip", synchronized_limit)
-    monkeypatch.setattr(auth, "rate_allowed", observed_counter)
+    monkeypatch.setattr(session_services, "limit_ip", synchronized_limit)
+    monkeypatch.setattr(session_services, "rate_allowed", observed_counter)
     monkeypatch.setattr(services, "rate_allowed", observed_counter)
     # Isoler le risque SQL : la mémoire Argon2 possède ses propres scénarios ci-dessous.
-    monkeypatch.setattr(auth, "verify_password", lambda value, encoded: False)
+    monkeypatch.setattr(session_services, "verify_password", lambda value, encoded: False)
     try:
         with TestClient(application, headers={"Origin": settings.public_web_url}) as client:
             headers = csrf_headers(client)
@@ -178,7 +177,9 @@ def test_busy_login_can_be_retried_without_expiring_the_browser(
         register_verified(auth_client, mailbox)
     with (
         security.password_processing(),
-        patch.object(auth, "select", side_effect=AssertionError("Lecture de compte interdite")),
+        patch.object(
+            session_services, "select", side_effect=AssertionError("Lecture de compte interdite")
+        ),
     ):
         response = login(auth_client)
     assert response.status_code == 503

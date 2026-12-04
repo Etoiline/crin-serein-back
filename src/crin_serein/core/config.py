@@ -1,14 +1,7 @@
-"""Charger et valider les réglages avant de démarrer l'API ou les migrations.
+"""Charger et valider les réglages de l'API et des migrations au démarrage.
 
 Les variables d'environnement et le fichier local .env alimentent Settings.
-Les secrets peuvent venir de fichiers montés par Docker ; SecretStr masque leur
-représentation. Les validateurs refusent les réglages incompatibles avec TLS,
-les sessions ou l'envoi d'email, afin d'échouer au démarrage plutôt qu'au premier
-formulaire. Aucun secret n'est copié vers les exemples de configuration.
-
-Les réglages distinguent les valeurs publiques, les secrets et les durées exprimées en
-secondes. Les contrôles croisés empêchent d'activer la démo, les traitements de compte
-ou un transport email avec des paramètres incohérents entre eux.
+Les secrets peuvent aussi venir de fichiers montés et sont représentés par SecretStr.
 """
 
 from functools import lru_cache
@@ -50,14 +43,13 @@ class Settings(BaseSettings):
     postgres_sslmode: Literal["verify-full"] = "verify-full"
     postgres_sslrootcert: Path
 
-    # PUBLIC_WEB_URL est l'origine canonique des liens email. ALLOWED_WEB_ORIGINS
-    # est la liste exacte des origines acceptées pour CSRF, ports compris ; aucun
-    # joker ni chemin applicatif n'est autorisé. Host ne décide jamais d'un lien.
+    # PUBLIC_WEB_URL donne l'origine des liens email. La garde CSRF compare les
+    # origines autorisées avec leur schéma, leur hôte et leur port.
     environment: Literal["development", "production"] = "development"
     public_web_url: str = "http://127.0.0.1:5174"
     allowed_web_origins: list[str] = ["http://127.0.0.1:5174", "http://localhost:5174"]
     auth_cookie_secure: bool = False
-    # La démo n'utilise que sa base dédiée et interdit les parcours de compte/email.
+    # Configurer une base dédiée pour la démo. Le mode désactive les actions personnelles.
     demo_mode: bool = False
     # Les plafonds incluent le carnet initial (3 chevaux, 40 soins et 7 règles).
     # Seul DEMO_MODE active ces contrôles ; le volume porte sur les photos stockées.
@@ -67,35 +59,29 @@ class Settings(BaseSettings):
     demo_max_photo_bytes: int = Field(default=20 * 1024 * 1024, gt=0)
     demo_write_limit: int = Field(default=30, gt=0)
     demo_write_window_seconds: int = Field(default=60, ge=1, le=3600)
-    # Le relais web authentifie ses en-têtes d'adresse cliente avec ce secret privé.
-    # Uvicorn ignore les X-Forwarded-* fournis directement par un client.
+    # Le relais web authentifie l'adresse cliente déclarée. L'entrée Railway
+    # désactive aussi la lecture de X-Forwarded-* par Uvicorn.
     trusted_proxy_secret: SecretStr | None = Field(default=None, min_length=32)
-    # Les durées sont en secondes : session ordinaire 1 h / 12 h ; option persistante
-    # 7 jours / 30 jours. La base conserve les deux limites à la création de session.
+    # La session enregistre sa durée d'inactivité et son échéance absolue à la création.
     auth_idle_seconds: int = Field(default=3600, gt=0)
     auth_absolute_seconds: int = Field(default=43200, gt=0)
     auth_remember_idle_seconds: int = Field(default=604800, gt=0)
     auth_remember_absolute_seconds: int = Field(default=2592000, gt=0)
-    # Le contexte anonyme de vingt minutes protège les formulaires avant connexion.
-    # Les liens sont distincts : vingt-quatre heures de vérification, trente minutes
-    # de récupération. Aucun de ces secrets n'accorde une connexion automatique.
+    # Le contexte anonyme protège les formulaires avant connexion. La vérification
+    # et la récupération ont des liens et des échéances distincts.
     auth_anonymous_seconds: int = Field(default=1200, gt=0)
     verification_token_seconds: int = Field(default=86400, gt=0)
     reset_token_seconds: int = Field(default=1800, gt=0)
-    # Les deux preuves de changement d'adresse partagent une fenêtre de trente
-    # minutes ; la première confirmation ne prolonge pas l'échéance de la demande.
+    # Les deux confirmations d'un changement d'adresse partagent la même échéance.
     email_change_token_seconds: int = Field(default=1800, gt=0)
 
-    # Les quotas n'effacent aucune autre ligne pendant leur incrément. Une tâche
-    # indépendante retire un lot expiré par minute, même sans transport email et
-    # en démo ; sa désactivation permet de confier la purge à un ordonnanceur externe.
+    # Un seul lot par passage pour borner le travail de la purge périodique.
     rate_limit_cleanup_enabled: bool = True
     rate_limit_cleanup_interval_seconds: int = Field(default=60, ge=1, le=3600)
     rate_limit_cleanup_batch_size: int = Field(default=1000, ge=1, le=10000)
 
-    # Un export complet garde un instantané SQL pendant sa préparation. Borner
-    # données brutes, lignes et durée ; le téléchargement libère ensuite la base.
-    # La capacité unique couvre aussi l'envoi pour éviter d'accumuler des fichiers.
+    # Volume, lignes et durée bornent la préparation sous instantané SQL. Le délai
+    # d'envoi borne la conservation du fichier après le commit.
     data_export_max_bytes: int = Field(default=64 * 1024 * 1024, ge=1, le=1024 * 1024 * 1024)
     data_export_max_rows: int = Field(default=100000, ge=1, le=1000000)
     data_export_timeout_seconds: int = Field(default=20, ge=1, le=300)

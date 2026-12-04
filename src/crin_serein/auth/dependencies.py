@@ -1,14 +1,7 @@
-"""Définir les dépendances FastAPI communes aux routes d'authentification.
+"""Fournir les contrôles d'identité, de CSRF, de rôle et de CGU aux routes.
 
-FastAPI résout ces dépendances avant d'appeler la route et réutilise la même
-session SQLAlchemy pour une requête. CSRF protège les écritures, y compris les
-formulaires publics ; CurrentUser identifie le compte autorisé pour les lectures
-privées et les contrôles de propriété des données métier.
-
-Les alias typés rendent les prérequis visibles dans la signature des routes.
-L'identification, le rôle administrateur et l'accord aux CGU sont des contrôles
-distincts : les parcours de sécurité et de sortie du compte gardent leurs propres
-prérequis.
+Les alias typés indiquent les prérequis de chaque route. Les dépendances d'une
+même requête partagent leur session SQLAlchemy.
 """
 
 import secrets
@@ -29,12 +22,7 @@ Database = Annotated[Session, Depends(get_session)]
 
 
 def get_auth_settings(request: Request) -> Settings:
-    """Lire les réglages attachés à cette instance d'application.
-
-    create_app injecte une configuration propre à son environnement. Les tests
-    peuvent donc utiliser plusieurs applications sans partager les réglages
-    globaux d'un autre processus ou les secrets de l'installation locale.
-    """
+    """Lire la configuration injectée dans l'application qui traite la requête."""
     return cast(Settings, request.app.state.settings)
 
 
@@ -42,17 +30,12 @@ AuthSettings = Annotated[Settings, Depends(get_auth_settings)]
 
 
 def require_csrf(request: Request, database: Database, settings: AuthSettings) -> AuthSession:
-    """Autoriser une écriture seulement depuis le navigateur et son contexte CSRF.
+    """Valider l'origine, le JSON et le jeton CSRF de la session portée par le cookie.
 
-    Les trois contrôles sont complémentaires : origine explicitement autorisée,
-    corps JSON et jeton égal à celui de la session portée par le cookie. La session
-    peut être anonyme, car l'inscription et la connexion doivent aussi être
-    protégées. Cette dépendance ne prolonge pas l'activité et ne valide pas un
-    compte ; les routes privées ajoutent CurrentUser lorsque nécessaire.
+    Un contexte anonyme protège aussi l'inscription et la connexion.
+    Les routes privées vérifient séparément l'identité avec CurrentUser.
     """
-    # Comparer l'origine complète évite d'autoriser un sous-domaine ou un port par
-    # simple ressemblance. Fetch Metadata apporte un refus supplémentaire lorsqu'un
-    # navigateur indique explicitement un contexte provenant d'un autre site.
+    # Comparer l'origine entière distingue les sous-domaines et les ports.
     if (
         request.headers.get("origin") not in settings.allowed_web_origins
         or request.headers.get("sec-fetch-site") == "cross-site"
@@ -69,8 +52,7 @@ def require_csrf(request: Request, database: Database, settings: AuthSettings) -
         raise auth_error(415, "unsupported_media_type", "Une demande JSON est nécessaire.")
     current = find_session(database, request.cookies.get(settings.auth_cookie_name), now_utc())
     supplied = request.headers.get("x-csrf-token", "")
-    # compare_digest évite une comparaison sensible à la première différence.
-    # L'ASCII est contrôlé au préalable car cette fonction attend des chaînes ASCII.
+    # compare_digest attend des chaînes ASCII pour la comparaison à temps constant.
     if (
         current is None
         or not supplied.isascii()
@@ -86,14 +68,10 @@ CsrfSession = Annotated[AuthSession, Depends(require_csrf)]
 
 
 def get_current_user(request: Request, database: Database, settings: AuthSettings) -> User:
-    """Identifier un compte actif et vérifié, puis enregistrer son activité.
+    """Identifier le compte actif et vérifié du cookie, puis confirmer son activité.
 
-    Le cookie est validé en base : aucun user_id fourni par le client ne donne de
-    droit. Tous les refus renvoient le même code unauthenticated. L'activité est
-    écrite avec des prédicats SQL qui recontrôlent la validité de la session, puis
-    confirmée avant la route. Le responsable provient du User lu dans cette requête.
-    Une jointure charge compte et session ensemble ; populate_existing empêche de
-    réutiliser un état ORM antérieur, notamment après la dépendance CSRF d'un POST.
+    La jointure charge le compte et sa session ensemble. populate_existing rafraîchit
+    les objets déjà chargés par le contrôle CSRF.
     """
     now = now_utc()
     failure = auth_error(401, "unauthenticated", "Connectez-vous pour accéder à votre espace.")
@@ -115,10 +93,8 @@ def get_current_user(request: Request, database: Database, settings: AuthSetting
     current, user = identity
     if not is_session_valid(current, now):
         raise failure
-    # La session peut être révoquée entre sa lecture et cette écriture, par exemple
-    # par une récupération dans un autre navigateur. Les prédicats sont réévalués
-    # par PostgreSQL au moment de l'UPDATE ; aucune session expirée n'est réactivée.
-    # Seul last_seen_at change : la durée absolue ne peut jamais être repoussée.
+    # Une révocation concurrente doit bloquer l'UPDATE. Les échéances sont évaluées
+    # au même instant de référence que la lecture. Seule l'activité est renouvelée.
     touched = database.execute(
         update(AuthSession)
         .execution_options(synchronize_session="fetch")
@@ -133,10 +109,6 @@ def get_current_user(request: Request, database: Database, settings: AuthSetting
     ).scalar_one_or_none()
     if touched is None:
         raise failure
-    # Confirmer l'activité rend la nouvelle limite d'inactivité visible aux autres
-    # workers. Pour GET/HEAD, la session de requête conserve ces objets après commit :
-    # /me et les gardes n'ont pas à les recharger. Les écritures gardent l'expiration
-    # ORM habituelle et leurs relectures sous verrou restent obligatoires.
     database.commit()
     request.state.auth_session = current
     return user

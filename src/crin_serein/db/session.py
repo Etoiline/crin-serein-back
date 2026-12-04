@@ -1,9 +1,4 @@
-"""Créer le moteur PostgreSQL et fournir une session par requête.
-
-Le moteur métier et le moteur des quotas ont des budgets de connexion distincts afin que
-les refus restent comptabilisés sous charge. La dépendance get_session ferme toujours sa
-session ; une écriture sans commit explicite n'est pas confirmée.
-"""
+"""Fournir les pools SQL et délimiter la durée de vie des sessions HTTP."""
 
 from collections.abc import Iterator
 from typing import Annotated, cast
@@ -28,11 +23,9 @@ def create_database_engine(settings: Settings) -> Engine:
 def create_rate_limit_engine(settings: Settings, database_engine: Engine) -> Engine:
     """Réserver deux connexions autonomes aux quotas, hors du pool des requêtes.
 
-    Un contrôle CSRF ou un verrou de compte peut déjà retenir une connexion SQL.
-    Les compteurs doivent pouvoir confirmer leur transaction même si toutes les
-    connexions métier sont occupées. Le pool séparé reste borné, sans débordement.
-    SQLite en mémoire conserve seulement le moteur unique des tests isolés ; une
-    base SQLite sur fichier exerce de vrais pools indépendants dans les tests de charge.
+    La transaction du compteur doit pouvoir confirmer si le pool métier est plein.
+    Les tests sur fichier SQLite exercent des pools séparés. En mémoire, partager
+    le moteur permet de retrouver la même base de test.
     """
     sqlite = database_engine.dialect.name == "sqlite"
     if sqlite and database_engine.url.database in (None, "", ":memory:"):
@@ -60,11 +53,10 @@ def get_rate_limit_engine(request: Request) -> Engine:
 def get_session(
     request: Request, engine: Annotated[Engine, Depends(get_engine)]
 ) -> Iterator[Session]:
-    """Isoler la session par requête et conserver l'identité des seules lectures HTTP.
+    """Ouvrir une nouvelle session SQLAlchemy pour chaque requête.
 
-    GET/HEAD confirment l'activité avant les données métier sans expirer les objets
-    déjà vérifiés. Il n'existe aucun cache entre requêtes : chaque appel relit la base.
-    Les écritures gardent l'expiration après commit et leurs contrôles sous verrou.
+    GET et HEAD gardent les objets chargés après le commit d'activité pour éviter
+    de relire l'identité. Les autres méthodes expirent les objets après commit.
     """
     with Session(engine, expire_on_commit=request.method not in {"GET", "HEAD"}) as session:
         yield session

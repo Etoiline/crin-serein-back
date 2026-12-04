@@ -1,13 +1,7 @@
-"""Construire une archive privée portable sans sérialiser les secrets des modèles ORM.
+"""Construire le ZIP privé à partir des champs exportables du compte.
 
-Les colonnes autorisées sont explicites. JSON garde les valeurs d'origine et les
-montants décimaux exacts ; CSV protège les cellules interprétables comme formules.
-Les lignes sont lues par lots ; deux tampons basculent vers des fichiers temporaires
-privés pour éviter les copies complètes en mémoire. Aucun fichier n'est publié.
-
-Les listes de champs constituent le contrat de portabilité : ajouter une colonne ORM ne
-l'ajoute pas automatiquement à l'archive. Les photos privées sont jointes séparément et
-restent rattachées aux seuls chevaux du compte exporté.
+Le JSON conserve les textes d'origine et les montants exacts. Le CSV neutralise
+les cellules interprétables comme formules. Les deux partagent la lecture par lots.
 """
 
 import csv
@@ -294,9 +288,8 @@ def build_data_export(
 ) -> IO[bytes]:
     """Terminer un ZIP complet avant la réponse, dans l'instantané fourni par la route.
 
-    Les JSON et CSV partagent une seule lecture de chaque table. Le JSON temporaire
-    et le ZIP ont chacun un tampon de 1 Mio puis débordent vers un fichier privé
-    supprimé à la fermeture. Une limite atteinte ferme tous les fichiers et curseurs.
+    Les tampons du JSON et du ZIP basculent sur des fichiers temporaires privés.
+    Un refus ferme les fichiers et curseurs avant de rendre la main à la route.
     """
     output: IO[bytes] = SpooledTemporaryFile(max_size=EXPORT_SPOOL_BYTES, mode="w+b")
     try:
@@ -310,8 +303,7 @@ def build_data_export(
                 "compte": next(records([user], USER_FIELDS)),
             }
             budget.count_row()
-            # Retirer seulement l'accolade finale : les listes sont ajoutées une à
-            # une, et chaque objet est sérialisé indépendamment du volume total.
+            # Laisser l'objet JSON ouvert pour y écrire les listes au fil de la lecture.
             budget.write(document, json.dumps(metadata, ensure_ascii=False, indent=2)[:-1].encode())
             for table in export_tables(user.id):
                 budget.write(document, (', "' + table.name + '": [').encode())

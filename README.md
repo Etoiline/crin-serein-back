@@ -431,12 +431,11 @@ le [guide commun](https://github.com/Etoiline/crin-serein-doc/blob/dev/guides/ve
 
 ## Lire le code commenté
 
-Chaque fichier Python précise son rôle, ses dépendances et les invariants à préserver.
-Les routes de `src/crin_serein/api/` relient les dépendances, les contrats et les services.
-Les parcours publics d'authentification confirment leurs écritures dans les services
-spécialisés ; les modèles décrivent le stockage et les schémas sélectionnent les
-données acceptées ou exposées. Les commentaires distinguent notamment les contrôles
-de propriété, les verrous et les transactions autonomes des quotas.
+Les routes de `src/crin_serein/api/` relient les dépendances HTTP, les schémas
+et les services métier. Les commentaires expliquent les choix à préserver lors
+d'une modification, comme l'ordre des verrous, le renouvellement des sessions
+et la transaction autonome des quotas. Les sections dédiées donnent les valeurs
+par défaut des réglages et les procédures d'exploitation.
 
 Les migrations expliquent la transition historique et les limites du retour de schéma.
 Les tests précisent ce qu'ils démontrent avec SQLite ou PostgreSQL, et les configurations
@@ -455,6 +454,7 @@ L'assemblage HTTP et les parcours publics sont répartis selon leurs responsabil
 | `auth/recovery_services.py` | Demande de récupération et remplacement confirmé du mot de passe |
 | `auth/services.py` | Primitives communes de session, lien, quota et révocation |
 | `auth/maintenance.py` | Purge périodique des compteurs expirés par lots bornés |
+| `auth/data_export.py` et `auth/export_resources.py` | Construction du ZIP, budgets de préparation et fermeture des fichiers après envoi |
 | `auth/notifications.py` | Composition et planification des messages après commit |
 | `core/middleware.py` | Relais authentifié, en-têtes privés, délai public et ordre des protections |
 | `core/errors.py` et `core/http_paths.py` | Rendu des erreurs et sélection des champs publics par chemin |

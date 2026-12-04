@@ -39,8 +39,7 @@ def configure_http_middleware(application: FastAPI, configuration: Settings) -> 
             "/health",
             "/health/ready",
         }:
-            # Le web écrase ces deux en-têtes ; une connexion directe ne peut donc
-            # pas fabriquer son IP en envoyant simplement X-Forwarded-For.
+            # Le relais remplace ces en-têtes. Vérifier son secret avant de reprendre l'adresse.
             supplied = request.headers.get("x-crin-proxy", "")
             expected = configuration.trusted_proxy_secret.get_secret_value()
             address = request.headers.get("x-crin-client-ip", "")

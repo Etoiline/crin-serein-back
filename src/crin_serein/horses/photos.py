@@ -1,12 +1,7 @@
-"""Valider les photos du carnet et ne conserver que leurs pixels réencodés.
+"""Normaliser les photos privées en WebP et les joindre aux exports du carnet.
 
-La limite porte sur le fichier décodé et sur ses dimensions avant chargement.
-L'orientation EXIF est appliquée, puis les métadonnées sont retirées. Aucun nom
-de fichier, chemin fourni par le client ou contenu SVG n'entre en stockage.
-
-Les limites d'octets, de pixels et de concurrence protègent des ressources différentes.
-Le résultat WebP normalisé est stocké avec la fiche ; une conversion réussie ne
-constitue pas encore une sauvegarde tant que la transaction n'est pas confirmée.
+Les limites d'octets, de pixels et de concurrence bornent la conversion.
+L'orientation EXIF est appliquée avant le réencodage sans métadonnées.
 """
 
 import base64
@@ -120,10 +115,10 @@ def add_photos_to_export(
     before_read: Callable[[], None] | None = None,
     on_photo: Callable[[int], None] | None = None,
 ) -> None:
-    """Lire une photo à la fois et vérifier les budgets avant de l'ajouter au ZIP.
+    """Parcourir les photos du responsable une par une.
 
-    Les callbacks laissent l'export appliquer ses limites sans coupler le module
-    de photos à son stockage temporaire ou à ses erreurs métier.
+    L'appelant peut vérifier son délai avant la lecture et compter les octets
+    avant l'écriture dans le ZIP.
     """
     if before_read is not None:
         before_read()

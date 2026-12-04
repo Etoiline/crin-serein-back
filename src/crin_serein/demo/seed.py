@@ -1,8 +1,7 @@
-"""Créer et restaurer le seul carnet partagé de la démo, sans toucher à une base réelle.
+"""Préparer et restaurer le carnet partagé sur la base de démonstration.
 
-Les identités déterministes permettent de retrouver les objets fictifs entre deux
-restaurations. Le changement de jour est évalué en Europe/Paris ; la remise à zéro et
-les écritures du carnet se coordonnent avec le même verrou de démonstration.
+Les UUID déterministes identifient les données fictives. Un verrou commun
+coordonne la restauration avec les écritures du carnet.
 """
 
 import asyncio
@@ -46,11 +45,10 @@ DEMO_TERMS_CONTENT = (
 def seed_demo(
     engine: Engine, settings: Settings, *, force: bool = False, now: datetime | None = None
 ) -> bool:
-    """Restaurer atomiquement après minuit à Paris ; refuser toute base non réservée à la démo.
+    """Restaurer le carnet à l'initialisation ou au changement de jour à Paris.
 
-    L'UUID réservé protège aussi contre un compte réel portant l'adresse de démo.
-    Le verrou SQL évite deux restaurations concurrentes. Un redémarrage le même
-    jour conserve les essais ; seules les données du compte fictif sont remplacées.
+    Avant la restauration, vérifier les identifiants réservés du compte et du texte
+    de démo. Un redémarrage le même jour conserve le carnet, sauf restauration forcée.
     """
     if not settings.demo_mode:
         raise ValueError("La restauration exige DEMO_MODE=true sur une base dédiée")

@@ -1,13 +1,7 @@
-"""Déclarer les fiches chevaux et leurs contraintes indépendantes du client web.
+"""Conserver les fiches chevaux et leurs photos privées.
 
-Le responsable est une identité de compte stable, jamais une adresse email. Deux
-colonnes de naissance exclusives préservent la précision réellement connue : une
-année seule ne devient pas une date fictive. Les soins référencent leur cheval
-avec une cascade SQL afin d'être retirés lors de sa suppression explicite.
-
-La photo et son identifiant de version forment une paire cohérente : l'une ne doit pas
-exister sans l'autre. Le stockage privé suit ainsi les sauvegardes et suppressions de la
-fiche, et les vues publiques sélectionnent explicitement les informations exposées.
+La date et l'année de naissance sont exclusives pour conserver la précision saisie.
+La photo et son identifiant de version sont enregistrés ou retirés ensemble.
 """
 
 from datetime import date, datetime
@@ -33,10 +27,8 @@ from crin_serein.db.base import Base
 class Horse(Base):
     """Conserver une fiche appartenant à un seul responsable.
 
-    Le nom n'est pas unique ; l'UUID distingue les homonymes. RESTRICT empêche
-    une suppression SQL du compte d'effacer implicitement son carnet. Aucun
-    transfert de responsabilité ni suppression de compte n'est exposé. La fiche
-    du cheval peut être supprimée explicitement par son responsable.
+    L'UUID distingue les homonymes. Lors de l'effacement différé d'un compte,
+    RESTRICT impose de supprimer ses fiches avant la ligne du compte.
     """
 
     __tablename__ = "horses"
@@ -67,7 +59,8 @@ class Horse(Base):
     sex: Mapped[str | None] = mapped_column(String(8))
     breed: Mapped[str | None] = mapped_column(String(100))
     notes: Mapped[str | None] = mapped_column(Text)
-    # La liste ne charge jamais les octets ; seule la route privée de photo les lit.
+    # Le chargement différé allège les lectures de fiches. La route photo et l'export
+    # chargent les octets quand ils en ont besoin.
     photo_data: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     photo_version: Mapped[UUID | None] = mapped_column(Uuid)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

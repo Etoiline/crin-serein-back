@@ -1,13 +1,7 @@
-"""Fournir les opérations réutilisables des parcours d'authentification.
+"""Fournir les primitives de session, de lien et de quota.
 
-Les fonctions de session et de lien préparent les changements dans la transaction
-SQLAlchemy fournie ; le parcours appelant décide quand la confirmer avec commit.
-Une erreur laisse ainsi les changements de mot de passe, de lien et de révocation
-être annulés ensemble. Seuls les compteurs ont une transaction indépendante, afin de compter
-également les demandes qui se terminent par un refus.
-
-Les routes et les services de parcours combinent ces primitives. Une modification
-préparée ne constitue pas encore une confirmation de sauvegarde pour le navigateur.
+Le parcours appelant confirme ensemble les mises à jour du compte, des liens et
+des sessions. Les compteurs de quota ont leur propre transaction.
 """
 
 from datetime import datetime, timedelta
@@ -50,13 +44,10 @@ def auth_error(
 def rate_allowed(
     engine: Engine, scope: str, value: str, maximum: int, seconds: int, now: datetime
 ) -> bool:
-    """Compter une demande dans une fenêtre fixe et dire si son quota est respecté.
+    """Compter atomiquement une tentative dans une fenêtre fixe.
 
-    La clé sépare les actions et leurs critères (IP ou email). L'INSERT avec gestion
-    de conflit crée ou incrémente un seul compteur en base ; RETURNING lit la valeur
-    produite par cette écriture atomique. Même deux workers concurrents ne peuvent
-    donc pas accepter chacun le dernier essai. Une fenêtre expirée repart à un.
-    PostgreSQL est utilisé en service, SQLite uniquement dans les tests HTTP.
+    Une fenêtre active garde son échéance et une fenêtre expirée repart à un.
+    La tâche périodique purge séparément les lignes expirées.
     """
     key = token_digest(f"{scope}:{value}")
     insert = postgres_insert if engine.dialect.name == "postgresql" else sqlite_insert
@@ -73,15 +64,8 @@ def rate_allowed(
             ),
         },
     ).returning(AuthRateLimit.attempts)
-    # La fenêtre garde sa borne initiale : chaque nouvelle demande ne prolonge pas
-    # indéfiniment le blocage. L'empreinte évite l'email ou l'IP lisible dans la table,
-    # mais ces valeurs devinables ne deviennent pas anonymes par simple hachage.
-    # Une transaction autonome conserve le décompte même si le mot de passe est
-    # faux ou si la transaction principale annule plus tard ses changements.
-    # L'appelant fournit le pool réservé aux quotas : conserver leur commit
-    # indépendant ne doit jamais attendre une deuxième connexion du pool métier.
-    # L'UPSERT réinitialise lui-même une fenêtre expirée ; la purge globale est
-    # confiée à la maintenance pour ne pas parcourir la table à chaque tentative.
+    # Le pool dédié évite d'attendre une place dans le pool métier. Le commit
+    # autonome conserve aussi les tentatives qui se terminent par un refus.
     with Session(engine) as counters:
         attempts = counters.execute(counted).scalar_one()
         counters.commit()
@@ -89,12 +73,9 @@ def rate_allowed(
 
 
 def limit_ip(request: Request, action: str, maximum: int, seconds: int, now: datetime) -> None:
-    """Appliquer le quota public d'une action à l'adresse connue du serveur ASGI.
+    """Appliquer le quota à l'adresse connue du serveur ou du relais authentifié.
 
-    request.client dépend du serveur et de sa configuration des proxies approuvés.
-    Lire directement X-Forwarded-For permettrait au client de choisir sa clé.
-    Le délai de refus annoncé est la durée entière de la fenêtre, sans exposer
-    l'état d'un compteur particulier ni l'existence d'un compte.
+    Retry-After indique la durée entière de la fenêtre pour garder le refus uniforme.
     """
     address = request.client.host if request.client else "unknown"
     if not rate_allowed(
@@ -113,12 +94,10 @@ def is_session_valid(current: AuthSession, now: datetime) -> bool:
 
 
 def find_session(database: Session, raw_token: str | None, now: datetime) -> AuthSession | None:
-    """Retrouver une session encore valable à partir du secret porté par le cookie.
+    """Relire une session valide à partir du secret du cookie.
 
-    Un format incorrect, une empreinte inconnue, une révocation ou l'atteinte de
-    l'une des deux échéances donnent tous None. À l'instant exact de la limite,
-    la session est déjà expirée. Cette lecture ne renouvelle aucune durée et ne
-    garantit pas encore qu'un compte actif et vérifié est associé à la session.
+    La session expire dès que l'une de ses deux échéances est atteinte. Le contrôle
+    du compte et le renouvellement d'activité relèvent de get_current_user.
     """
     if raw_token is None or not TOKEN_PATTERN.fullmatch(raw_token):
         return None
@@ -152,9 +131,8 @@ def create_session(
     """
     if previous is not None:
         previous.revoked_at = now
-    # Purger seulement les lignes révoquées ou expirées en durée absolue. Le mode
-    # « fetch » synchronise les objets SQLAlchemy avec les lignes touchées par SQL,
-    # sans comparer en Python les fuseaux que SQLite peut restituer différemment.
+    # Le mode « fetch » synchronise les objets ORM avec les lignes supprimées.
+    # Les dates sont comparées en SQL, y compris avec les dates SQLite sans fuseau.
     database.execute(
         delete(AuthSession)
         .execution_options(synchronize_session="fetch")
@@ -184,11 +162,9 @@ def create_session(
         expires_at=expires,
     )
     database.add(current)
-    # HttpOnly réserve le secret à l'envoi automatique du navigateur. SameSite=Lax
-    # complète les contrôles CSRF. L'absence de Domain limite le cookie à cet hôte ;
-    # avec HTTPS, Secure et Path=/ permettent le préfixe renforcé « __Host- ».
-    # Max-Age n'est ajouté que pour « Rester connecté » ; les limites en base restent
-    # obligatoires même si un navigateur conserve ou restaure un cookie plus longtemps.
+    # Le cookie est limité à son hôte. Secure et Path=/ permettent le préfixe __Host-.
+    # Max-Age rend le cookie persistant pour « Rester connecté ». La base fait foi
+    # si le navigateur conserve un cookie au-delà de l'une des échéances.
     response.set_cookie(
         settings.auth_cookie_name,
         raw,

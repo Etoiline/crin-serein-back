@@ -1,13 +1,7 @@
-"""Fermer immédiatement les accès puis reprendre les notifications et la purge en base.
+"""Reprendre les notifications et l'effacement après désactivation du compte.
 
-Le traitement n'utilise pas de minuteur par compte : les échéances persistent
-dans PostgreSQL. Les verrous coordonnent plusieurs workers et l'annulation admin.
-Une panne de remise du rappel reporte la purge pour laisser au moins 24 heures.
-
-Les durées de fermeture, de préavis et de conservation du registre d'effacement
-répondent à trois usages distincts. L'effacement cible le compte et ses références
-privées tout en conservant les catalogues et textes partagés par les autres
-utilisateurs.
+Les échéances persistent en base. Les verrous coordonnent les traitements
+concurrents et l'annulation depuis l'administration.
 """
 
 import asyncio
@@ -73,11 +67,10 @@ def deletion_email(user: User, settings: Settings, *, reminder: bool = False) ->
 
 
 def erase_account(database: Session, user_id: UUID) -> None:
-    """Effacer uniquement le carnet ciblé ; conserver les catalogues et textes communs.
+    """Effacer le compte et son carnet en conservant les catalogues et textes communs.
 
-    Les DELETE explicites rendent aussi le contrat vérifiable sur SQLite sans
-    dépendre de l'activation des cascades. RESTRICT reste en place sur le cheval.
-    Le compte doit être verrouillé par l'appelant et le commit reste son choix.
+    Les DELETE explicites conviennent aussi aux tests SQLite sans cascade.
+    L'appelant gère le verrou du compte et le commit.
     """
     horses = select(Horse.id).where(Horse.owner_id == user_id)
     database.execute(delete(CareEvent).where(CareEvent.horse_id.in_(horses)))
@@ -148,8 +141,8 @@ def process_account_deletions(
                     user.deletion_reminder_sent_at is None
                     and as_utc(user.deletion_scheduled_at) - REMINDER_DELAY <= instant
                 ):
-                    # La minute de marge couvre la remise SMTP bornée à dix secondes.
-                    # L'email annonce la nouvelle date lorsque le rappel a pris du retard.
+                    # Prévoir une marge dans la date annoncée, puis garantir le préavis
+                    # à partir de la remise effective au transport email.
                     user.deletion_scheduled_at = max(
                         as_utc(user.deletion_scheduled_at),
                         instant + REMINDER_DELAY + timedelta(minutes=1),

@@ -1,13 +1,8 @@
-"""Déclarer le catalogue commun et les soins réalisés par cheval.
+"""Déclarer le catalogue commun et l'historique des soins par cheval.
 
-La date du soin devient le début pour une cure ; sa fin reste facultative.
-Les références SQL suppriment les soins avec leur cheval, tout en conservant
-le catalogue. Les règles liées au jour courant et au type Cure seront contrôlées
-par les contrats d'entrée de l'API, indépendamment des contraintes SQL.
-
-Les montants utilisent une colonne décimale, indépendante des arrondis binaires du
-navigateur. Les index servent les lectures par cheval, type et date ; les contrats
-publics restent définis dans schemas.py plutôt que déduits de toutes les colonnes.
+SQL garantit l'ordre des dates et conserve les montants au centime. Le schéma
+d'entrée contrôle la date du soin par rapport à aujourd'hui. Le service vérifie
+que seule une cure peut recevoir une date de fin.
 """
 
 from datetime import date, datetime
@@ -51,10 +46,8 @@ class CareType(Base):
 class CareEvent(Base):
     """Conserver une intervention sans imposer d'unicité par type et par jour.
 
-    Aucun owner_id n'est recopié : le responsable vient toujours du cheval.
-    CASCADE s'applique seulement à la référence au cheval ; supprimer un soin
-    ne supprime ni son cheval ni le type commun. Sans collection ORM sur Horse,
-    la base réalise cette cascade, y compris pour un DELETE SQL direct.
+    Le responsable est celui du cheval. La cascade SQL retire les soins avec
+    leur cheval, y compris lors d'un DELETE direct. Le catalogue est partagé.
     """
 
     __tablename__ = "care_events"

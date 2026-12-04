@@ -1,8 +1,6 @@
-"""Assembler l'API, ses ressources injectables et leur durée de vie.
+"""Assembler les routes, les protections HTTP et les ressources de l'API.
 
-La fabrique crée les moteurs et le transport email, démarre les traitements périodiques
-et libère les ressources à l'arrêt. Les protections HTTP et les erreurs sont installées
-par core ; les parcours sont exposés par les routeurs. Aucun schéma SQL n'est créé ici.
+La fabrique gère les moteurs SQL, le transport email et les tâches périodiques.
 """
 
 import asyncio
@@ -38,12 +36,9 @@ def create_app(
     engine: Engine | None = None,
     email_sender: EmailSender | None = None,
 ) -> FastAPI:
-    """Créer une application indépendante avec ses ressources explicites.
+    """Créer une API à partir des ressources injectées ou des réglages du service.
 
-    Sans injection, les ressources proviennent des réglages validés du service.
-    Dans les tests, l'injection évite toute connexion à la base et au fournisseur
-    email locaux. app.state permet aux dépendances de retrouver exactement ces
-    ressources plutôt qu'un objet global partagé entre applications.
+    app.state donne aux dépendances les ressources de cette instance.
     """
     configuration = settings if settings is not None else get_settings()
     database_engine = engine if engine is not None else create_database_engine(configuration)
@@ -51,15 +46,9 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-        """Garder le pool disponible pendant le service puis le libérer à l'arrêt.
-
-        Le finally s'exécute aussi lorsqu'une erreur interrompt le cycle de vie.
-        dispose ferme les connexions du moteur ; les données persistantes et le
-        volume PostgreSQL ne sont pas concernés par ce nettoyage.
-        """
+        """Arrêter les tâches périodiques avant de fermer les pools SQL."""
         stopped = asyncio.Event()
-        # La restauration initiale échoue avant d'ouvrir HTTP si cette base contient
-        # de vrais comptes. Les visites du même jour conservent leurs essais.
+        # Vérifier la base et préparer le carnet de démo avant d'accepter les requêtes.
         if configuration.demo_mode:
             await asyncio.to_thread(seed_demo, database_engine, configuration)
         demo_worker = (
@@ -67,8 +56,7 @@ def create_app(
             if configuration.demo_mode
             else None
         )
-        # Un transport injecté est réservé aux tests déterministes, qui exercent
-        # explicitement le traitement et son horloge sans tâche concurrente cachée.
+        # Les tests à transport injecté déclenchent eux-mêmes les tâches de suppression.
         worker = (
             asyncio.create_task(
                 deletion_loop(
@@ -80,8 +68,7 @@ def create_app(
             and configuration.email_mode != "disabled"
             else None
         )
-        # Les compteurs expirent aussi sans email et en démo. Leur maintenance
-        # possède son propre réglage et ne réserve aucune connexion du pool quotas.
+        # La purge des quotas fonctionne aussi en démo et sans transport email.
         cleanup_worker = (
             asyncio.create_task(rate_limit_cleanup_loop(database_engine, configuration, stopped))
             if configuration.rate_limit_cleanup_enabled

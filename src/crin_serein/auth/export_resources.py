@@ -1,8 +1,7 @@
-"""Borner les ressources d'un export, jusqu'à la fin de son téléchargement.
+"""Borner la préparation d'un export et la durée de son téléchargement.
 
-Une seule réservation par processus couvre préparation et envoi, sans file d'attente.
-Les budgets portent sur les données non compressées, les lignes et la durée de
-génération. La réponse libère le SQL avant le téléchargement et lit le fichier par blocs.
+Une place par processus couvre la préparation et l'envoi. La route confirme
+la transaction SQL avant de transmettre le ZIP.
 """
 
 import asyncio
@@ -22,8 +21,7 @@ from starlette.types import Receive, Scope, Send
 from crin_serein.auth.services import auth_error
 from crin_serein.core.config import Settings
 
-# Deux fichiers au plus utilisent chacun ce tampon avant de basculer vers un
-# fichier temporaire privé ; l'archive finale est envoyée par blocs indépendants.
+# Les tampons du JSON et du ZIP limitent le volume conservé en mémoire.
 EXPORT_SPOOL_BYTES = 1024 * 1024
 EXPORT_CHUNK_BYTES = 64 * 1024
 _export_slot = BoundedSemaphore(1)
@@ -43,7 +41,7 @@ class ExportReservation:
 
 
 def reserve_export() -> ExportReservation:
-    """Refuser immédiatement un second export, sans retenir un thread ou un verrou SQL."""
+    """Réserver la place ou refuser immédiatement si un export l'occupe déjà."""
     if not _export_slot.acquire(blocking=False):
         raise auth_error(
             503, "data_export_busy", "Un export est déjà en cours. Réessayez dans un instant.", 1
@@ -87,10 +85,10 @@ class ExportBudget:
         destination.write(content)
 
     def prepare_query(self, database: Session) -> None:
-        """Borner aussi les attentes SQL et chaque FETCH du curseur PostgreSQL.
+        """Appliquer le délai restant à la prochaine commande PostgreSQL.
 
-        SET LOCAL disparaît au commit ou au rollback : le pool ne transmet aucune
-        temporisation à la requête suivante. La valeur est liée comme un paramètre.
+        set_config avec True limite ce réglage à la transaction. PostgreSQL
+        rétablit la valeur précédente au commit ou au rollback.
         """
         self.check_time()
         if database.get_bind().dialect.name == "postgresql":
@@ -118,12 +116,12 @@ def export_timeout() -> HTTPException:
 
 
 class DataExportResponse(StreamingResponse):
-    """Envoyer le ZIP déjà terminé puis fermer fichier et réservation dans tous les cas."""
+    """Envoyer le ZIP terminé, puis fermer le fichier et rendre la place."""
 
     def __init__(
         self, archive: IO[bytes], reservation: ExportReservation, download_seconds: int
     ) -> None:
-        """Calculer la longueur sans copier le fichier ; un client lent ne garde pas la place."""
+        """Calculer Content-Length à partir de la taille du fichier."""
         self.archive = archive
         self.reservation = reservation
         self.download_seconds = download_seconds

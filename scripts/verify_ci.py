@@ -115,6 +115,7 @@ def main() -> int:
                 "APP_",
                 "AUTH_",
                 "RATE_LIMIT_",
+                "DATA_EXPORT_",
                 "SMTP_",
                 "EMAIL_",
                 "MAIL_",

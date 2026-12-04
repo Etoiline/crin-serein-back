@@ -13,6 +13,7 @@ import base64
 import binascii
 import io
 import warnings
+from collections.abc import Callable
 from threading import BoundedSemaphore
 from uuid import UUID
 from zipfile import ZipFile
@@ -111,13 +112,36 @@ def normalize_photo(value: object) -> bytes | None:
         raise ValueError(message) from error
 
 
-def add_photos_to_export(archive: ZipFile, database: Session, owner_id: UUID) -> None:
-    """Ajouter uniquement les photos du responsable, nommées par l'UUID de leur fiche."""
-    photos = database.execute(
-        select(Horse.id, Horse.photo_data).where(
-            Horse.owner_id == owner_id, Horse.photo_version.is_not(None)
-        )
-    )
-    for horse_id, content in photos:
-        if content is not None:
-            archive.writestr(f"photos/{horse_id}.webp", content)
+def add_photos_to_export(
+    archive: ZipFile,
+    database: Session,
+    owner_id: UUID,
+    *,
+    before_read: Callable[[], None] | None = None,
+    on_photo: Callable[[int], None] | None = None,
+) -> None:
+    """Lire une photo à la fois et vérifier les budgets avant de l'ajouter au ZIP.
+
+    Les callbacks laissent l'export appliquer ses limites sans coupler le module
+    de photos à son stockage temporaire ou à ses erreurs métier.
+    """
+    if before_read is not None:
+        before_read()
+    with database.execute(
+        select(Horse.id, Horse.photo_data)
+        .where(Horse.owner_id == owner_id, Horse.photo_version.is_not(None))
+        .order_by(Horse.id)
+        .execution_options(yield_per=1)
+    ) as photos:
+        rows = iter(photos)
+        while True:
+            if before_read is not None:
+                before_read()
+            row = next(rows, None)
+            if row is None:
+                break
+            horse_id, content = row
+            if content is not None:
+                if on_photo is not None:
+                    on_photo(len(content))
+                archive.writestr(f"photos/{horse_id}.webp", content)

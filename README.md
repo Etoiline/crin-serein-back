@@ -287,6 +287,47 @@ propose `process`, `export-registry` et `replay-registry`. Configurer la copie d
 registre hors des sauvegardes et la surveillance de la boîte d'annulation avant
 une ouverture réelle ; ces outils ne créent pas de stockage de production.
 
+### Ressources des exports volumineux
+
+L'export conserve son format ZIP 1, ses JSON/CSV complets et son instantané PostgreSQL
+`REPEATABLE READ`. Les requêtes lisent uniquement les colonnes exportables par lots
+de cent lignes ; les textes de CGU et les photos sont lus un par un. Les JSON et CSV
+partagent une seule lecture de chaque table. Les lignes du carnet ne sont pas accumulées
+en objets ORM ou en tableaux complets ; les champs secrets restent exclus de l'archive.
+
+Le JSON et le ZIP ont chacun un tampon de **1 Mio**, puis basculent vers un fichier
+temporaire privé, sans URL publique. Le JSON temporaire est fermé à la fin de la
+préparation ; le ZIP est fermé après l'envoi, y compris sur déconnexion, annulation
+ou erreur. L'envoi utilise des blocs de **64 Kio** et ne garde aucune connexion ni
+aucun verrou SQL après le commit. Ces tailles de tampon ne représentent pas la
+mémoire totale : un lot SQL, une photo et les métadonnées ZIP occupent aussi de la place.
+
+| Réglage | Valeur par défaut | Portée |
+| --- | --- | --- |
+| `DATA_EXPORT_MAX_BYTES` | 67 108 864 (64 Mio) | Somme des membres non compressés et plafond du ZIP final |
+| `DATA_EXPORT_MAX_ROWS` | 100 000 | Compte, lignes de toutes les tables et photos ; une ligne reprise en CSV n'est pas recomptée |
+| `DATA_EXPORT_TIMEOUT_SECONDS` | 20 | Préparation, vérifiée entre les opérations et appliquée aux commandes/FETCH PostgreSQL |
+| `DATA_EXPORT_DOWNLOAD_SECONDS` | 60 | Durée maximale de l'envoi ASGI, avant fermeture du fichier et de la capacité |
+
+Une seule réservation par processus couvre préparation et téléchargement : un
+second export reçoit `503 data_export_busy` avec `Retry-After: 1`, sans attendre un
+verrou ou un thread libre. Les octets sont comptés avant compression ; une archive
+très compressible ne contourne pas le budget. Le nombre de lignes borne aussi les
+entrées et métadonnées ZIP. Les plafonds d'octets et de lignes sont indépendants.
+
+Un dépassement de volume retourne `413 data_export_too_large`, un dépassement de
+préparation `503 data_export_timed_out`, avant tout téléchargement. Aucune donnée
+n'est retirée pour faire tenir l'archive. Le délai SQL local disparaît au commit ou
+au rollback. Une expiration pendant l'envoi interrompt le transfert ; la longueur
+annoncée permet au client de détecter qu'il est incomplet. Les fichiers sont supprimés
+à la fermeture, y compris si la préparation échoue faute de stockage temporaire.
+
+`tests/test_data_export_limits.py` couvre les lots, le débordement des deux tampons,
+les limites exactes, les photos, les pannes et les déconnexions. Les tests PostgreSQL
+vérifient l'instantané, l'attente SQL bornée et la libération des verrous avant un
+téléchargement lent. Le web réserve 90 secondes aux ZIP avec les réglages par défaut ;
+les autres demandes gardent leur délai de dix secondes.
+
 ## Entretien des dépendances
 
 Les dépendances sont mises à jour le 25 octobre 2026 : FastAPI `0.162.0`,

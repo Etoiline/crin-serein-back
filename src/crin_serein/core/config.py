@@ -93,6 +93,14 @@ class Settings(BaseSettings):
     rate_limit_cleanup_interval_seconds: int = Field(default=60, ge=1, le=3600)
     rate_limit_cleanup_batch_size: int = Field(default=1000, ge=1, le=10000)
 
+    # Un export complet garde un instantané SQL pendant sa préparation. Borner
+    # données brutes, lignes et durée ; le téléchargement libère ensuite la base.
+    # La capacité unique couvre aussi l'envoi pour éviter d'accumuler des fichiers.
+    data_export_max_bytes: int = Field(default=64 * 1024 * 1024, ge=1, le=1024 * 1024 * 1024)
+    data_export_max_rows: int = Field(default=100000, ge=1, le=1000000)
+    data_export_timeout_seconds: int = Field(default=20, ge=1, le=300)
+    data_export_download_seconds: int = Field(default=60, ge=1, le=600)
+
     # disabled refuse les parcours nécessitant un email. local cible la capture
     # Mailpit ; smtp utilise STARTTLS vérifié. Le mot de passe peut être fourni par
     # environnement ou par fichier monté, avec une seule source pour éviter l'ambiguïté.

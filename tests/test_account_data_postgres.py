@@ -8,7 +8,7 @@ ne peuvent pas être déduites des seuls scénarios SQLite.
 import io
 import json
 import os
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from decimal import Decimal
@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from crin_serein.auth import data_export
 from crin_serein.auth.deletion import erase_account, process_account_deletions
 from crin_serein.auth.email_templates import EmailContent
+from crin_serein.auth.export_resources import DataExportResponse
 from crin_serein.auth.models import AccountErasure, User
 from crin_serein.auth.security import now_utc, password_hasher
 from crin_serein.care.models import CareEvent, CareType
@@ -94,6 +95,90 @@ def account_case() -> Iterator[tuple[Engine, Settings, UUID, UUID, str]]:
         engine.dispose()
 
 
+def test_export_timeout_releases_its_slot_and_rolls_back_a_locked_snapshot(
+    account_case: tuple[Engine, Settings, UUID, UUID, str],
+) -> None:
+    """Une attente réelle sous verrou expire puis autorise un nouvel export complet."""
+    engine, settings, user_id, _horse_id, email = account_case
+    bounded = settings.model_copy(update={"data_export_timeout_seconds": 1})
+    with TestClient(
+        create_app(bounded, engine, Mailbox()),
+        client=(uuid4().hex, 50000),
+        headers={"Origin": settings.public_web_url},
+    ) as client:
+        assert login(client, email).status_code == 200
+        headers = csrf_headers(client)
+        with Session(engine) as owner:
+            owner.execute(select(User).where(User.id == user_id).with_for_update()).scalar_one()
+            response = client.post(
+                "/auth/data-export", json={"current_password": PASSWORD}, headers=headers
+            )
+            assert response.status_code == 503
+            assert response.json()["error"]["code"] == "data_export_timed_out"
+        # Le timeout local et le verrou ne sont pas transmis à la prochaine demande.
+        assert (
+            client.post(
+                "/auth/data-export",
+                json={"current_password": PASSWORD},
+                headers=csrf_headers(client),
+            ).status_code
+            == 200
+        )
+
+
+def test_slow_download_keeps_export_capacity_but_releases_account_locks(
+    account_case: tuple[Engine, Settings, UUID, UUID, str],
+) -> None:
+    """Une connexion du même compte progresse alors que son ZIP attend encore le réseau."""
+    engine, settings, _user_id, _horse_id, email = account_case
+    sending, release = Event(), Event()
+    original = DataExportResponse.chunks
+
+    def paused(response: DataExportResponse) -> Iterator[bytes]:
+        """Suspendre après préparation et commit, avant d'envoyer le contenu du fichier."""
+        sending.set()
+        assert release.wait(timeout=15)
+        yield from original(response)
+
+    with (
+        TestClient(
+            create_app(settings, engine, Mailbox()),
+            client=(uuid4().hex, 50000),
+            headers={"Origin": settings.public_web_url},
+        ) as exporter,
+        TestClient(
+            create_app(settings, engine, Mailbox()),
+            client=(uuid4().hex, 50001),
+            headers={"Origin": settings.public_web_url},
+        ) as other,
+    ):
+        assert login(exporter, email).status_code == 200
+        headers = csrf_headers(exporter)
+        with (
+            patch.object(DataExportResponse, "chunks", paused),
+            ThreadPoolExecutor(max_workers=1) as pool,
+        ):
+            pending = pool.submit(
+                exporter.post,
+                "/auth/data-export",
+                json={"current_password": PASSWORD},
+                headers=headers,
+            )
+            try:
+                assert sending.wait(timeout=10)
+                assert login(other, email).status_code == 200
+                refused = other.post(
+                    "/auth/data-export",
+                    json={"current_password": PASSWORD},
+                    headers=csrf_headers(other),
+                )
+                assert refused.status_code == 503
+                assert refused.json()["error"]["code"] == "data_export_busy"
+            finally:
+                release.set()
+            assert pending.result(timeout=10).status_code == 200
+
+
 def test_export_uses_one_postgres_snapshot(
     account_case: tuple[Engine, Settings, UUID, UUID, str],
 ) -> None:
@@ -103,14 +188,13 @@ def test_export_uses_one_postgres_snapshot(
     original_records = data_export.records
 
     def paused_records(
-        values: Iterator[object], fields: tuple[str, ...]
-    ) -> list[dict[str, object]]:
+        values: Iterable[object], fields: tuple[str, ...]
+    ) -> Iterator[dict[str, object]]:
         """Suspendre après lecture des chevaux et avant celle de leurs soins."""
-        rows = original_records(values, fields)
+        yield from original_records(values, fields)
         if fields is data_export.HORSE_FIELDS:
             horses_read.set()
             assert continue_export.wait(timeout=15)
-        return rows
 
     with TestClient(
         create_app(settings, engine, Mailbox()),
@@ -173,14 +257,13 @@ def test_slow_export_does_not_block_other_account_logins(
     original_records = data_export.records
 
     def paused_records(
-        values: Iterator[object], fields: tuple[str, ...]
-    ) -> list[dict[str, object]]:
+        values: Iterable[object], fields: tuple[str, ...]
+    ) -> Iterator[dict[str, object]]:
         """Suspendre la génération réelle de l'archive en gardant son instantané SQL."""
-        rows = original_records(values, fields)
+        yield from original_records(values, fields)
         if fields is data_export.HORSE_FIELDS:
             reading.set()
             assert release.wait(timeout=15)
-        return rows
 
     application = create_app(settings, engine, Mailbox())
     try:

@@ -82,17 +82,21 @@ def test_photo_is_preserved_replaced_removed_and_deleted(horse_client: TestClien
     """Ne changer la photo que sur demande explicite, dans la même écriture que le nom."""
     horse = post(horse_client, "/horses", {"name": "Serein", "photo": photo()}).json()
     original = horse_client.get(horse["photo_url"]).content
-    preserved = put(horse_client, horse["id"], {"name": "Serein du pré"}).json()
+    preserved = put(horse_client, horse, {"name": "Serein du pré"}).json()
     assert preserved["photo_url"] == horse["photo_url"]
     assert horse_client.get(preserved["photo_url"]).content == original
-    replaced = put(horse_client, horse["id"], {"name": "Serein", "photo": photo("JPEG", (100, 50))})
+    replaced = put(horse_client, preserved, {"name": "Serein", "photo": photo("JPEG", (100, 50))})
     assert replaced.status_code == 200
     updated = replaced.json()
     assert updated["photo_url"] != preserved["photo_url"]
-    removed = put(horse_client, horse["id"], {"name": "Serein", "photo": None}).json()
+    # Un ancien brouillon ne peut pas retirer une image qui vient d'être remplacée.
+    refused = put(horse_client, preserved, {"name": "Serein", "photo": None})
+    assert refused.status_code == 409
+    assert horse_client.get(updated["photo_url"]).status_code == 200
+    removed = put(horse_client, updated, {"name": "Serein", "photo": None}).json()
     assert removed["photo_url"] is None
     assert horse_client.get(updated["photo_url"]).status_code == 404
-    restored = put(horse_client, horse["id"], {"name": "Serein", "photo": photo()}).json()
+    restored = put(horse_client, removed, {"name": "Serein", "photo": photo()}).json()
     result = horse_client.delete(
         f"/horses/{horse['id']}",
         headers={**csrf_headers(horse_client), "Content-Type": "application/json"},
@@ -117,7 +121,7 @@ def test_photo_is_preserved_replaced_removed_and_deleted(horse_client: TestClien
 def test_invalid_photo_never_changes_the_horse(horse_client: TestClient, value: object) -> None:
     """Une photo refusée garde à la fois le nom et l'image précédents, sans fuite de saisie."""
     horse = post(horse_client, "/horses", {"name": "Serein", "photo": photo()}).json()
-    response = put(horse_client, horse["id"], {"name": "Refusé", "photo": value})
+    response = put(horse_client, horse, {"name": "Refusé", "photo": value})
     assert response.status_code == 422
     assert response.json()["error"]["fields"] == ["photo"]
     assert horse_client.get(f"/horses/{horse['id']}").json() == horse
@@ -143,7 +147,7 @@ def test_photo_respects_owner_and_csrf(horse_client: TestClient, mailbox: Mailbo
     register_verified(horse_client, mailbox, email="other@example.com")
     assert login(horse_client, email="other@example.com").status_code == 200
     assert horse_client.get(horse["photo_url"]).status_code == 404
-    assert put(horse_client, horse["id"], {"name": "Refusé", "photo": photo()}).status_code == 404
+    assert put(horse_client, horse, {"name": "Refusé", "photo": photo()}).status_code == 404
     absent = post(horse_client, "/horses", {"name": "Sans photo"}).json()
     assert absent["photo_url"] is None
     assert horse_client.get(f"/horses/{absent['id']}/photo").status_code == 404
@@ -158,13 +162,13 @@ def test_failed_commit_keeps_the_previous_photo(
     commit = Session.commit
 
     def fail_horse_commit(database: Session) -> None:
-        """Laisser fonctionner les sessions et échouer seulement sur l'écriture métier."""
-        if any(isinstance(item, Horse) for item in database.dirty):
+        """Échouer seulement après la construction de la fiche renvoyée par UPDATE."""
+        if any(isinstance(item, Horse) for item in database.identity_map.values()):
             raise SQLAlchemyError("détail SQL privé")
         commit(database)
 
     monkeypatch.setattr(Session, "commit", fail_horse_commit)
-    result = put(horse_client, horse["id"], {"name": "Refusé", "photo": None})
+    result = put(horse_client, horse, {"name": "Refusé", "photo": None})
     assert result.status_code == 503
     assert horse_client.get(f"/horses/{horse['id']}").json() == horse
     assert horse_client.get(horse["photo_url"]).content == content
@@ -197,9 +201,11 @@ def test_photo_processing_leaves_http_loop_available(
 ) -> None:
     """Maintenir une conversion en cours et vérifier la santé HTTP avant sa libération."""
     path = "/horses"
+    payload = {"name": "Après", "photo": photo(size=(32, 32))}
     if method == "PUT":
         horse = post(horse_client, path, {"name": "Avant"}).json()
         path += f"/{horse['id']}"
+        payload["revision"] = horse["revision"]
     started, release = Event(), Event()
     on_event_loop: list[bool] = []
     original = photo_processing.normalize_photo
@@ -222,7 +228,7 @@ def test_photo_processing_leaves_http_loop_available(
             horse_client.request,
             method,
             path,
-            json={"name": "Après", "photo": photo(size=(32, 32))},
+            json=payload,
             headers=csrf_headers(horse_client),
         )
         try:

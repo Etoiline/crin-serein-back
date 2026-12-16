@@ -26,8 +26,14 @@ from crin_serein.demo.limits import (
 from crin_serein.horses.listing import HorseSexFilter, horse_options, horse_page
 from crin_serein.horses.models import Horse
 from crin_serein.horses.photos import process_photo
-from crin_serein.horses.schemas import HorseInput, HorseListView, HorseOptionView, HorseView
-from crin_serein.horses.services import owned_horse
+from crin_serein.horses.schemas import (
+    HorseInput,
+    HorseListView,
+    HorseOptionView,
+    HorseUpdateInput,
+    HorseView,
+)
+from crin_serein.horses.services import horse_revision_conflict, owned_horse, update_owned_horse
 
 router = APIRouter(
     prefix="/horses",
@@ -106,32 +112,27 @@ def read_horse_photo(horse_id: UUID, database: Database, user: AcceptedUser) -> 
 @router.put("/{horse_id}", response_model=HorseView)
 def update_horse(
     horse_id: UUID,
-    payload: HorseInput,
+    payload: HorseUpdateInput,
     database: Database,
     csrf: CsrfSession,
     user: DemoWriter,
     settings: AuthSettings,
 ) -> HorseView:
-    """Remplacer les champs de la fiche sans modifier son identifiant ni son responsable.
+    """Remplacer les champs de la fiche si sa révision correspond encore.
 
-    L'absence d'un champ facultatif efface sa valeur, sauf pour la photo. La date de création reste
-    stable et updated_at reflète le dernier enregistrement confirmé. Une panne
-    du commit est gérée par l'application sans annoncer de sauvegarde réussie.
+    Une révision périmée reçoit un 409. Un champ facultatif omis est effacé, sauf
+    la photo, dont l'omission préserve l'image existante.
     """
-    horse = owned_horse(database, horse_id, user.id)
+    # Refuser une saisie déjà périmée avant de décoder une éventuelle photo. Le
+    # service compare de nouveau la révision dans l'UPDATE après la préparation.
+    if owned_horse(database, horse_id, user.id).revision != payload.revision:
+        raise horse_revision_conflict()
+    changes = payload.model_dump(exclude={"photo", "revision"})
     if "photo" in payload.model_fields_set:
         photo = process_photo(payload.photo)
         ensure_demo_photo_capacity(database, settings, user.id, photo, horse_id)
-    for field, value in payload.model_dump(exclude={"photo"}).items():
-        setattr(horse, field, value)
-    # Un ancien client peut modifier une fiche sans connaître les photos.
-    if "photo" in payload.model_fields_set:
-        horse.photo_data = photo
-        horse.photo_version = uuid4() if photo is not None else None
-    horse.updated_at = now_utc()
-    database.commit()
-    database.refresh(horse)
-    return HorseView.model_validate(horse)
+        changes.update(photo_data=photo, photo_version=uuid4() if photo is not None else None)
+    return update_owned_horse(database, horse_id, user.id, payload.revision, changes)
 
 
 @router.delete("/{horse_id}", status_code=204)

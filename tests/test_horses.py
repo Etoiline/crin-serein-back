@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx2 import Response
 from sqlalchemy import Engine, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -34,9 +35,13 @@ def horse_client(auth_client: TestClient, mailbox: Mailbox) -> TestClient:
     return auth_client
 
 
-def put(client: TestClient, horse_id: str, payload: dict[str, Any]) -> Any:
-    """Soumettre une fiche complète avec le CSRF courant, sans contourner les gardes."""
-    return client.put(f"/horses/{horse_id}", json=payload, headers=csrf_headers(client))
+def put(client: TestClient, horse: dict[str, Any], payload: dict[str, Any]) -> Response:
+    """Soumettre la révision du brouillon et le CSRF courant."""
+    return client.put(
+        f"/horses/{horse['id']}",
+        json={**payload, "revision": horse["revision"]},
+        headers=csrf_headers(client),
+    )
 
 
 def delete_horse(client: TestClient, horse_id: str) -> Any:
@@ -109,7 +114,8 @@ def test_complete_horse_journey(horse_client: TestClient, database_engine: Engin
     assert "owner_id" not in horse
     assert horse_client.get(f"/horses/{horse_id}").json() == horse
     assert horse_client.get("/horses").json()["items"] == [horse]
-    updated = put(horse_client, horse_id, {"name": "Serein du pré", "birth_year": 2015}).json()
+    updated = put(horse_client, horse, {"name": "Serein du pré", "birth_year": 2015}).json()
+    assert UUID(updated["revision"]) != UUID(horse["revision"])
     assert updated["birth_date"] is None and updated["birth_year"] == 2015
     assert updated["breed"] is updated["sex"] is updated["notes"] is None
     assert updated["created_at"] == horse["created_at"]
@@ -121,9 +127,40 @@ def test_complete_horse_journey(horse_client: TestClient, database_engine: Engin
         owner = database.scalar(select(User).where(User.email == "laura@example.com"))
         assert saved is not None and owner is not None and saved.owner_id == owner.id
     assert (
-        put(horse_client, horse_id, {"name": "Serein", "birth_year": None}).json()["birth_year"]
+        put(horse_client, updated, {"name": "Serein", "birth_year": None}).json()["birth_year"]
         is None
     )
+
+
+def test_stale_horse_draft_cannot_erase_a_saved_change(horse_client: TestClient) -> None:
+    """Refuser les anciennes valeurs d'un autre brouillon et permettre la reprise."""
+    original = post(horse_client, "/horses", {"name": "Serein", "notes": "Avant"}).json()
+    path = f"/horses/{original['id']}"
+    saved = put(horse_client, original, {"name": "Serein du pré", "notes": "Avant"})
+    assert saved.status_code == 200
+
+    refused = put(horse_client, original, {"name": "Serein", "notes": "Note du brouillon"})
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "horse_revision_conflict"
+    current = horse_client.get(path).json()
+    assert current == saved.json()
+
+    resumed = put(horse_client, current, {"name": current["name"], "notes": "Note relue"})
+    assert resumed.status_code == 200
+    assert resumed.json()["name"] == "Serein du pré"
+    assert resumed.json()["notes"] == "Note relue"
+
+
+def test_update_requires_a_valid_revision(horse_client: TestClient) -> None:
+    """Bloquer une écriture qui n'est pas liée à une révision UUID de la fiche."""
+    horse = post(horse_client, "/horses", {"name": "Serein"}).json()
+    path = f"/horses/{horse['id']}"
+    headers = csrf_headers(horse_client)
+    for fields in ({}, {"revision": "invalide"}):
+        response = horse_client.put(path, json={"name": "Refusé", **fields}, headers=headers)
+        assert response.status_code == 422
+        assert response.json()["error"]["fields"] == ["revision"]
+    assert horse_client.get(path).json() == horse
 
 
 def test_names_can_repeat_and_empty_fields_become_null(horse_client: TestClient) -> None:
@@ -182,15 +219,14 @@ def test_another_account_cannot_read_modify_delete_or_claim_horse(
         forbidden = other.get(f"/horses/{horse['id']}")
         assert forbidden.status_code == missing.status_code == 404
         assert forbidden.json() == missing.json()
-        assert put(other, horse["id"], {"name": "Volé"}).status_code == 404
+        assert put(other, horse, {"name": "Volé"}).status_code == 404
         missing_delete = delete_horse(other, str(uuid4()))
         forbidden_delete = delete_horse(other, horse["id"])
         assert forbidden_delete.status_code == missing_delete.status_code == 404
         assert forbidden_delete.json() == missing_delete.json()
         owner_id = other.get("/auth/me").json()["user"]["id"]
         assert (
-            put(horse_client, horse["id"], {"name": "Transféré", "owner_id": owner_id}).status_code
-            == 422
+            put(horse_client, horse, {"name": "Transféré", "owner_id": owner_id}).status_code == 422
         )
         assert horse_client.get(f"/horses/{horse['id']}").json() == horse
 
@@ -250,7 +286,7 @@ def test_absent_expired_and_revoked_sessions_are_rejected(
     # CurrentUser doit alors refuser les écritures privées avec unauthenticated.
     assert headers != csrf_headers(auth_client)
     assert post(auth_client, "/horses", {"name": "Refusé"}).status_code == 401
-    assert put(auth_client, horse["id"], {"name": "Refusé"}).status_code == 401
+    assert put(auth_client, horse, {"name": "Refusé"}).status_code == 401
     assert delete_horse(auth_client, horse["id"]).status_code == 401
     assert login(auth_client).status_code == 200
     assert post(auth_client, "/auth/logout", {}).status_code == 204

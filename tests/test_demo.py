@@ -29,6 +29,7 @@ from crin_serein.horses.photos import normalize_photo
 from crin_serein.main import create_app
 from tests.auth_support import Mailbox, csrf_headers, login, post, register_verified
 from tests.test_horse_photos import photo
+from tests.test_horses import put
 
 
 @pytest.fixture
@@ -103,9 +104,7 @@ def test_demo_can_edit_carnet_and_logout(demo_client: TestClient) -> None:
     created = post(demo_client, "/horses", {"name": "Essai fictif", "birth_year": 2020})
     assert created.status_code == 201
     horse_id = created.json()["id"]
-    updated = demo_client.put(
-        f"/horses/{horse_id}", json={"name": "Essai modifié"}, headers=csrf_headers(demo_client)
-    )
+    updated = put(demo_client, created.json(), {"name": "Essai modifié"})
     assert updated.status_code == 200
     care_type_id = demo_client.get("/care-types").json()[0]["id"]
     care_path = f"/horses/{horse_id}/care-events"
@@ -276,12 +275,7 @@ def test_demo_horse_quota_frees_space_after_delete_and_reset(
     assert refused.json()["error"]["code"] == "demo_horse_limit"
     assert demo_client.get("/horses").json()["total"] == 4
     path = f"/horses/{created.json()['id']}"
-    assert (
-        demo_client.put(
-            path, json={"name": "Correction"}, headers=csrf_headers(demo_client)
-        ).status_code
-        == 200
-    )
+    assert put(demo_client, created.json(), {"name": "Correction"}).status_code == 200
     assert demo_delete(demo_client, path).status_code == 204
     assert post(demo_client, "/horses", {"name": "Place libérée"}).status_code == 201
     seed_demo(catalog, demo_settings, force=True)
@@ -362,13 +356,14 @@ def test_demo_photo_budget_counts_stored_bytes_and_preserves_failed_changes(
     horses = demo_client.get("/horses").json()["items"]
 
     def replace(index: int, include_photo: bool = True) -> Response:
-        """Modifier une fiche existante en conservant son nom de départ."""
+        """Reprendre la révision confirmée à la sauvegarde précédente."""
         payload = {"name": horses[index]["name"]}
         if include_photo:
             payload["photo"] = image
-        return demo_client.put(
-            f"/horses/{horses[index]['id']}", json=payload, headers=csrf_headers(demo_client)
-        )
+        response = put(demo_client, horses[index], payload)
+        if response.status_code == 200:
+            horses[index] = response.json()
+        return response
 
     assert replace(0).status_code == 200
     assert replace(1).status_code == 200
@@ -376,22 +371,16 @@ def test_demo_photo_budget_counts_stored_bytes_and_preserves_failed_changes(
     assert refused.status_code == 409
     assert refused.json()["error"]["code"] == "demo_photo_limit"
     path = f"/horses/{horses[2]['id']}"
-    refused = demo_client.put(
-        path, json={"name": "Ne pas conserver", "photo": image}, headers=csrf_headers(demo_client)
-    )
+    refused = put(demo_client, horses[2], {"name": "Ne pas conserver", "photo": image})
     assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "demo_photo_limit"
     assert demo_client.get(path).json()["name"] == horses[2]["name"]
     assert demo_client.get(path).json()["photo_url"] is None
     assert replace(0).status_code == 200
     assert replace(0, include_photo=False).status_code == 200
     assert demo_client.get("/horses").json()["total"] == 3
     assert (
-        demo_client.put(
-            f"/horses/{horses[0]['id']}",
-            json={"name": horses[0]["name"], "photo": None},
-            headers=csrf_headers(demo_client),
-        ).status_code
-        == 200
+        put(demo_client, horses[0], {"name": horses[0]["name"], "photo": None}).status_code == 200
     )
     assert replace(2).status_code == 200
 
@@ -407,12 +396,7 @@ def test_demo_write_limit_survives_login_and_keeps_reads_and_other_visitors(
     created = post(demo_client, "/horses", {"name": "Essai"})
     assert created.status_code == 201
     path = f"/horses/{created.json()['id']}"
-    assert (
-        demo_client.put(
-            path, json={"name": "Correction"}, headers=csrf_headers(demo_client)
-        ).status_code
-        == 200
-    )
+    assert put(demo_client, created.json(), {"name": "Correction"}).status_code == 200
     refused = demo_delete(demo_client, path)
     assert refused.status_code == 429
     assert refused.headers["Retry-After"] == "60"

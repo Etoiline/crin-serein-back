@@ -1,9 +1,8 @@
 """Valider une fiche complète et sélectionner les informations retournées au web.
 
-La même saisie sert à l'ajout et au remplacement par PUT. Un champ facultatif
-omis ou vide est effacé, sauf la photo omise qui reste conservée ; une propriété
-étrangère au contrat, notamment owner_id,
-est refusée. L'autorisation provient uniquement de la session côté serveur.
+L'ajout et le remplacement partagent les mêmes champs métier. Le PUT exige aussi
+la révision de la fiche à partir de laquelle la saisie a été préparée. Le responsable
+est déduit de la session côté serveur.
 
 La distinction entre une photo omise et une photo explicitement retirée préserve les
 images lors d'une simple correction de texte. La précision de naissance reste exclusive
@@ -110,6 +109,12 @@ class HorseInput(BaseModel):
         return self
 
 
+class HorseUpdateInput(HorseInput):
+    """Vérifier la révision lue par le client avant de remplacer la fiche."""
+
+    revision: UUID
+
+
 class HorseView(BaseModel):
     """Retourner une fiche confirmée, sans exposer owner_id ni les objets du compte."""
 
@@ -125,6 +130,7 @@ class HorseView(BaseModel):
     photo_url: str | None
     created_at: datetime
     updated_at: datetime
+    revision: UUID
 
 
 class HorseListView(BaseModel):

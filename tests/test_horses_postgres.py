@@ -10,8 +10,10 @@ contrats HTTP exécutés sur une base en mémoire.
 """
 
 import os
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
@@ -20,14 +22,18 @@ from sqlalchemy import Engine, delete, select, text
 from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import Session
 
+from crin_serein.api import horses as horse_api
 from crin_serein.auth.models import User
 from crin_serein.auth.security import now_utc
 from crin_serein.core.config import Settings
 from crin_serein.db.session import create_database_engine
 from crin_serein.horses.models import Horse
+from crin_serein.horses.schemas import HorseView
+from crin_serein.horses.services import update_owned_horse
 from crin_serein.main import create_app
 from tests.auth_support import Mailbox, csrf_headers, login, post, register_verified
 from tests.test_horse_pagination import populate_horses
+from tests.test_horses import put
 
 pytestmark = [
     pytest.mark.postgres,
@@ -117,11 +123,7 @@ def test_postgres_all_sexes_can_be_created_filtered_and_updated(horse_pg_engine:
                 assert client.get(f"/horses/{horse['id']}").json()["sex"] == sex
                 filtered = client.get("/horses", params={"sex": sex}).json()
                 assert filtered["total"] == 1 and filtered["items"] == [horse]
-            updated = client.put(
-                f"/horses/{horses[1]['id']}",
-                json={"name": "Entier modifié", "sex": "stallion"},
-                headers=csrf_headers(client),
-            )
+            updated = put(client, horses[1], {"name": "Entier modifié", "sex": "stallion"})
             assert updated.status_code == 200 and updated.json()["sex"] == "stallion"
             assert client.get("/horses", params={"sex": "stallion"}).json()["total"] == 2
             assert client.get("/horses", params={"sex": "gelding"}).json()["total"] == 0
@@ -152,12 +154,13 @@ def test_postgres_journey_isolation_and_constraints(horse_pg_engine: Engine) -> 
             owner_id = UUID(client.get("/auth/me").json()["user"]["id"])
             result = post(client, "/horses", {"name": "Serein", "birth_year": 2015})
             assert result.status_code == 201
-            horse_id = result.json()["id"]
+            horse = result.json()
+            horse_id = horse["id"]
             assert client.get(f"/horses/{horse_id}").json()["birth_year"] == 2015
-            updated = client.put(
-                f"/horses/{horse_id}",
-                json={"name": "Serein du pré", "birth_date": "2015-04-12", "notes": "Note réelle"},
-                headers=csrf_headers(client),
+            updated = put(
+                client,
+                horse,
+                {"name": "Serein du pré", "birth_date": "2015-04-12", "notes": "Note réelle"},
             )
             assert updated.status_code == 200
             assert client.get("/horses").json()["items"] == [updated.json()]
@@ -198,12 +201,7 @@ def test_postgres_journey_isolation_and_constraints(horse_pg_engine: Engine) -> 
             assert login(client, emails[1]).status_code == 200
             assert client.get("/horses").json()["items"] == []
             assert client.get(f"/horses/{horse_id}").status_code == 404
-            assert (
-                client.put(
-                    f"/horses/{horse_id}", json={"name": "Refusé"}, headers=csrf_headers(client)
-                ).status_code
-                == 404
-            )
+            assert put(client, updated.json(), {"name": "Refusé"}).status_code == 404
             assert (
                 client.delete(
                     f"/horses/{horse_id}",
@@ -229,3 +227,57 @@ def test_postgres_journey_isolation_and_constraints(horse_pg_engine: Engine) -> 
                 database.execute(delete(Horse).where(Horse.owner_id.in_(owners)))
                 database.execute(delete(User).where(User.email.in_(emails)))
                 database.commit()
+
+
+def test_postgres_concurrent_writes_accept_only_one_revision(
+    horse_pg_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Deux écritures parties de la même fiche ne peuvent pas réussir ensemble."""
+    label = uuid4().hex
+    email = f"horses-race-{label}@example.com"
+    settings = Settings(_env_file=None)
+    mailbox = Mailbox()
+    app = create_app(settings, horse_pg_engine, mailbox)
+    together = Barrier(2)
+
+    def coordinated_update(
+        database: Session,
+        horse_id: UUID,
+        owner_id: UUID,
+        revision: UUID,
+        changes: Mapping[str, object],
+    ) -> HorseView:
+        """Laisser les deux routes lire la révision avant leurs écritures SQL."""
+        together.wait(timeout=10)
+        return update_owned_horse(database, horse_id, owner_id, revision, changes)
+
+    monkeypatch.setattr(horse_api, "update_owned_horse", coordinated_update)
+    headers = {"Origin": settings.public_web_url}
+    with (
+        TestClient(app, client=(f"{label}-a", 50000), headers=headers) as first,
+        TestClient(app, client=(f"{label}-b", 50001), headers=headers) as second,
+    ):
+        try:
+            register_verified(first, mailbox, email)
+            assert login(first, email).status_code == 200
+            assert login(second, email).status_code == 200
+            created = post(first, "/horses", {"name": "Avant", "notes": "Note initiale"})
+            assert created.status_code == 201
+            horse = created.json()
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                name = pool.submit(put, first, horse, {"name": "Après", "notes": "Note initiale"})
+                notes = pool.submit(put, second, horse, {"name": "Avant", "notes": "Nouvelle note"})
+                attempts = [name.result(timeout=15), notes.result(timeout=15)]
+
+            assert sorted(result.status_code for result in attempts) == [200, 409]
+            accepted = next(result.json() for result in attempts if result.status_code == 200)
+            refused = next(result.json() for result in attempts if result.status_code == 409)
+            assert refused["error"]["code"] == "horse_revision_conflict"
+            assert accepted["revision"] != horse["revision"]
+            assert first.get(f"/horses/{horse['id']}").json() == accepted
+        finally:
+            with Session(horse_pg_engine) as database, database.begin():
+                owners = select(User.id).where(User.email == email)
+                database.execute(delete(Horse).where(Horse.owner_id.in_(owners)))
+                database.execute(delete(User).where(User.email == email))

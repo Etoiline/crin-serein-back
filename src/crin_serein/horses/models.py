@@ -65,6 +65,8 @@ class Horse(Base):
     photo_version: Mapped[UUID | None] = mapped_column(Uuid)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # La révision change à chaque sauvegarde, indépendamment de l'heure et de la photo.
+    revision: Mapped[UUID] = mapped_column(Uuid, nullable=False, default=uuid4)
 
     @property
     def photo_url(self) -> str | None:

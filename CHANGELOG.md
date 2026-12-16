@@ -1,5 +1,6 @@
 # Changelog
 
+- Reject stale horse updates by checking the revision atomically when saving fields and photos.
 - Correct and shorten backend comments on account deletion, photo exports, sessions, and quotas.
 - Bound account exports by size, row count, time, and concurrency, and stream complete archives from private temporary storage.
 - Move expired rate-limit cleanup out of quota checks into bounded periodic maintenance, including demo mode.

@@ -91,6 +91,14 @@ enregistrés atomiquement. `photo_url` indique la lecture privée
 L'export inclut `photos/{id}.webp` ; supprimer une fiche retire aussi sa photo.
 Reconstruire l'image API pour installer la dépendance avant de relancer le service.
 
+Les fiches retournent une `revision` UUID, initialisée par la migration
+`0017_horse_revision` pour les fiches existantes. `PUT /horses/{id}` attend la
+révision lue lors de la préparation du brouillon. Une seule instruction SQL
+vérifie l'identifiant, le responsable et la révision, puis écrit les champs et
+la photo avec une nouvelle révision. Une révision dépassée reçoit
+`409 horse_revision_conflict` et le client doit relire la fiche.
+Appliquer la migration et coordonner la mise à jour de l'API avec celle du web.
+
 La pagination des chevaux, demandée le 25 octobre 2026, est validée le 26 octobre 2026.
 `GET /horses` renvoie `{ items, total, all_total, offset, limit }`, avec 25 fiches
 par défaut et 100 au maximum. La recherche `q` dans nom, race et notes et le

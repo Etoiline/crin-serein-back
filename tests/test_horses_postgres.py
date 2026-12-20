@@ -31,7 +31,13 @@ from crin_serein.horses.models import Horse
 from crin_serein.horses.schemas import HorseView
 from crin_serein.horses.services import update_owned_horse
 from crin_serein.main import create_app
-from tests.auth_support import Mailbox, csrf_headers, login, post, register_verified
+from tests.auth_support import (
+    Mailbox,
+    delete_revision,
+    login,
+    post,
+    register_verified,
+)
 from tests.test_horse_pagination import populate_horses
 from tests.test_horses import put
 
@@ -202,20 +208,12 @@ def test_postgres_journey_isolation_and_constraints(horse_pg_engine: Engine) -> 
             assert client.get("/horses").json()["items"] == []
             assert client.get(f"/horses/{horse_id}").status_code == 404
             assert put(client, updated.json(), {"name": "Refusé"}).status_code == 404
-            assert (
-                client.delete(
-                    f"/horses/{horse_id}",
-                    headers={**csrf_headers(client), "Content-Type": "application/json"},
-                ).status_code
-                == 404
-            )
+            path = f"/horses/{horse_id}"
+            assert delete_revision(client, path, updated.json()["revision"]).status_code == 404
             assert post(client, "/auth/logout", {}).status_code == 204
             assert login(client, emails[0]).status_code == 200
             assert client.get(f"/horses/{horse_id}").json() == updated.json()
-            deleted = client.delete(
-                f"/horses/{horse_id}",
-                headers={**csrf_headers(client), "Content-Type": "application/json"},
-            )
+            deleted = delete_revision(client, path, updated.json()["revision"])
             assert deleted.status_code == 204 and deleted.content == b""
             assert client.get("/horses").json()["items"] == []
             assert client.get(f"/horses/{horse_id}").status_code == 404

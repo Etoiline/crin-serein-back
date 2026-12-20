@@ -19,6 +19,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from crin_serein.api import DeleteRevision
 from crin_serein.auth.dependencies import AcceptedUser, AuthSettings, CsrfSession, Database
 from crin_serein.auth.models import User
 from crin_serein.auth.schemas import ErrorView
@@ -48,9 +49,10 @@ from crin_serein.reminders.schemas import (
 from crin_serein.reminders.services import (
     automatic_schedule,
     check_automatic_conflict,
+    delete_owned_general_reminder,
+    delete_owned_reminder,
     effective_reminders,
     latest_care_date,
-    owned_general_reminder,
     owned_reminder,
     reminder_view,
     update_owned_general_reminder,
@@ -154,12 +156,13 @@ def list_general_reminders(database: Database, user: AcceptedUser) -> list[Gener
 @router.delete("/care-reminders/general/{reminder_id}", status_code=204)
 def delete_general_reminder(
     reminder_id: UUID,
+    revision: DeleteRevision,
     database: Database,
     csrf: CsrfSession,
     user: DemoWriter,
 ) -> Response:
-    """Retirer seulement la règle commune : les exceptions et les dates ponctuelles restent."""
-    database.delete(owned_general_reminder(database, reminder_id, user.id))
+    """Retirer la règle commune confirmée en préservant les exceptions et dates ponctuelles."""
+    delete_owned_general_reminder(database, reminder_id, user.id, revision)
     database.commit()
     return Response(status_code=204)
 
@@ -396,11 +399,12 @@ def update_reminder(
 def delete_reminder(
     horse_id: UUID,
     reminder_id: UUID,
+    revision: DeleteRevision,
     database: Database,
     csrf: CsrfSession,
     user: DemoWriter,
 ) -> Response:
-    """Désactiver un rappel sans toucher aux soins réalisés ni au cheval."""
-    database.delete(owned_reminder(database, horse_id, reminder_id, user.id))
+    """Désactiver la révision confirmée du rappel individuel de ce cheval."""
+    delete_owned_reminder(database, horse_id, reminder_id, user.id, revision)
     database.commit()
     return Response(status_code=204)

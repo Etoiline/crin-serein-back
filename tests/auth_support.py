@@ -16,6 +16,7 @@ from typing import Any
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from httpx2 import Response
 from sqlalchemy.orm import Session
 
 from crin_serein.auth.email_templates import EmailContent, render_email
@@ -70,6 +71,38 @@ def csrf_headers(client: TestClient) -> dict[str, str]:
     response = client.get("/auth/csrf")
     assert response.status_code == 200
     return {"X-CSRF-Token": response.json()["csrf_token"]}
+
+
+def delete_revision(client: TestClient, path: str, revision: str) -> Response:
+    """Confirmer sans corps, avec la révision que l'écran avait réellement affichée.
+
+    Seul le jeton CSRF est récupéré au dernier moment. Relire la ressource ici
+    effacerait la différence entre un ancien écran et une nouvelle confirmation.
+    """
+    return client.delete(
+        path,
+        headers={
+            **csrf_headers(client),
+            "Content-Type": "application/json",
+            "X-Revision": revision,
+        },
+    )
+
+
+def assert_protected_delete(
+    client: TestClient, path: str, stale_revision: str, conflict_code: str
+) -> None:
+    """Vérifier les trois refus avant que le scénario ne relise les données conservées."""
+    headers = {**csrf_headers(client), "Content-Type": "application/json"}
+    for extra in ({}, {"X-Revision": "uuid-incorrect"}):
+        invalid = client.delete(path, headers={**headers, **extra})
+        assert invalid.status_code == 422
+        assert invalid.json()["error"]["fields"] == ["revision"]
+        assert "uuid-incorrect" not in invalid.text
+
+    refused = delete_revision(client, path, stale_revision)
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == conflict_code
 
 
 def post(client: TestClient, path: str, payload: dict[str, Any]) -> Any:

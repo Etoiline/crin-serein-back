@@ -24,7 +24,15 @@ from crin_serein.auth.models import AuthSession, User
 from crin_serein.auth.security import now_utc
 from crin_serein.core.config import Settings
 from crin_serein.horses.models import Horse
-from tests.auth_support import Mailbox, csrf_headers, login, post, register_verified
+from tests.auth_support import (
+    Mailbox,
+    assert_protected_delete,
+    csrf_headers,
+    delete_revision,
+    login,
+    post,
+    register_verified,
+)
 
 
 @pytest.fixture
@@ -44,12 +52,9 @@ def put(client: TestClient, horse: dict[str, Any], payload: dict[str, Any]) -> R
     )
 
 
-def delete_horse(client: TestClient, horse_id: str) -> Any:
-    """Confirmer la suppression avec le cookie, le CSRF et le type de requête attendus."""
-    return client.delete(
-        f"/horses/{horse_id}",
-        headers={**csrf_headers(client), "Content-Type": "application/json"},
-    )
+def delete_horse(client: TestClient, horse: dict[str, Any]) -> Response:
+    """Garder ensemble l'identifiant et la révision de la fiche consultée."""
+    return delete_revision(client, f"/horses/{horse['id']}", horse["revision"])
 
 
 def test_delete_removes_only_the_owned_horse(
@@ -58,12 +63,12 @@ def test_delete_removes_only_the_owned_horse(
     """Confirmer sans corps et conserver les homonymes et le compte du responsable."""
     first = post(horse_client, "/horses", {"name": "Serein"}).json()
     second = post(horse_client, "/horses", {"name": "Serein"}).json()
-    result = delete_horse(horse_client, first["id"])
+    result = delete_horse(horse_client, first)
     assert result.status_code == 204 and result.content == b""
     assert result.headers["Cache-Control"] == "no-store"
     assert horse_client.get("/horses").json()["items"] == [second]
     assert horse_client.get(f"/horses/{first['id']}").status_code == 404
-    assert delete_horse(horse_client, first["id"]).status_code == 404
+    assert delete_horse(horse_client, first).status_code == 404
     assert horse_client.get("/auth/me").status_code == 200
     with Session(database_engine) as database:
         assert database.get(Horse, UUID(first["id"])) is None
@@ -79,12 +84,13 @@ def test_failed_delete_commit_keeps_the_horse(
 
     def fail_delete_commit(database: Session) -> None:
         """Laisser les contrôles de session fonctionner et refuser seulement l'effacement."""
-        if any(isinstance(item, Horse) for item in database.deleted):
+        # Le DELETE conditionnel a déjà été exécuté, hors de la file ORM des suppressions.
+        if database.get(Horse, UUID(horse["id"])) is None:
             raise SQLAlchemyError("détail SQL privé")
         commit(database)
 
     monkeypatch.setattr(Session, "commit", fail_delete_commit)
-    result = delete_horse(horse_client, horse["id"])
+    result = delete_horse(horse_client, horse)
     assert result.status_code == 503
     assert result.json()["error"]["code"] == "service_unavailable"
     assert "SQL privé" not in result.text
@@ -142,6 +148,7 @@ def test_stale_horse_draft_cannot_erase_a_saved_change(horse_client: TestClient)
     refused = put(horse_client, original, {"name": "Serein", "notes": "Note du brouillon"})
     assert refused.status_code == 409
     assert refused.json()["error"]["code"] == "horse_revision_conflict"
+    assert_protected_delete(horse_client, path, original["revision"], "horse_revision_conflict")
     current = horse_client.get(path).json()
     assert current == saved.json()
 
@@ -220,8 +227,8 @@ def test_another_account_cannot_read_modify_delete_or_claim_horse(
         assert forbidden.status_code == missing.status_code == 404
         assert forbidden.json() == missing.json()
         assert put(other, horse, {"name": "Volé"}).status_code == 404
-        missing_delete = delete_horse(other, str(uuid4()))
-        forbidden_delete = delete_horse(other, horse["id"])
+        missing_delete = delete_revision(other, f"/horses/{uuid4()}", horse["revision"])
+        forbidden_delete = delete_horse(other, horse)
         assert forbidden_delete.status_code == missing_delete.status_code == 404
         assert forbidden_delete.json() == missing_delete.json()
         owner_id = other.get("/auth/me").json()["user"]["id"]
@@ -270,7 +277,7 @@ def test_absent_expired_and_revoked_sessions_are_rejected(
     """Vérifier l'expiration sur les cinq opérations sans attendre une heure."""
     assert auth_client.get("/horses").status_code == 401
     assert post(auth_client, "/horses", {"name": "Serein"}).status_code == 401
-    assert delete_horse(auth_client, str(uuid4())).status_code == 401
+    assert delete_revision(auth_client, f"/horses/{uuid4()}", str(uuid4())).status_code == 401
     register_verified(auth_client, mailbox)
     assert login(auth_client).status_code == 200
     horse = post(auth_client, "/horses", {"name": "Serein"}).json()
@@ -287,11 +294,11 @@ def test_absent_expired_and_revoked_sessions_are_rejected(
     assert headers != csrf_headers(auth_client)
     assert post(auth_client, "/horses", {"name": "Refusé"}).status_code == 401
     assert put(auth_client, horse, {"name": "Refusé"}).status_code == 401
-    assert delete_horse(auth_client, horse["id"]).status_code == 401
+    assert delete_horse(auth_client, horse).status_code == 401
     assert login(auth_client).status_code == 200
     assert post(auth_client, "/auth/logout", {}).status_code == 204
     assert auth_client.get(f"/horses/{horse['id']}").status_code == 401
-    assert delete_horse(auth_client, horse["id"]).status_code == 401
+    assert delete_horse(auth_client, horse).status_code == 401
 
 
 def test_failed_commit_does_not_confirm_or_persist(

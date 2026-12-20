@@ -22,7 +22,15 @@ from crin_serein.care.models import CareEvent, CareType
 from crin_serein.reminders.models import CareReminder, GeneralCareReminder
 from crin_serein.reminders.schemas import FrequencyUnit
 from crin_serein.reminders.services import next_care_date
-from tests.auth_support import Mailbox, csrf_headers, login, post, register_verified
+from tests.auth_support import (
+    Mailbox,
+    assert_protected_delete,
+    csrf_headers,
+    delete_revision,
+    login,
+    post,
+    register_verified,
+)
 
 
 @pytest.fixture
@@ -280,10 +288,9 @@ def test_horse_deletion_cascades_reminders(
     kept = post(
         client, f"/horses/{kept_horse}/care-reminders", reminder_input(reminder_types)
     ).json()
-    response = client.delete(
-        f"/horses/{reminder_horse}",
-        headers={**csrf_headers(client), "Content-Type": "application/json"},
-    )
+    horse_path = f"/horses/{reminder_horse}"
+    horse = client.get(horse_path).json()
+    response = delete_revision(client, horse_path, horse["revision"])
     assert response.status_code == 204
     assert client.get("/care-reminders").json()["items"] == [kept]
 
@@ -379,10 +386,7 @@ def test_automatic_rule_tracks_care_changes(
         params={"horse_id": reminder_horse, "care_type_id": reminder_types["vaccin"]},
     ).json()["items"]:
         assert (
-            client.delete(
-                f"{care_path}/{record['id']}",
-                headers={**csrf_headers(client), "Content-Type": "application/json"},
-            ).status_code
+            delete_revision(client, f"{care_path}/{record['id']}", record["revision"]).status_code
             == 204
         )
     assert client.get(detail).json()["due_date"] is None
@@ -444,12 +448,7 @@ def test_preview_configure_and_disable_rule(
     assert updated.status_code == 200 and updated.json()["due_date"] == "2024-07-31"
     assert updated.json()["id"] == auto.json()["id"]
     assert updated.json()["created_at"] == auto.json()["created_at"]
-    assert (
-        client.delete(
-            detail, headers={**csrf_headers(client), "Content-Type": "application/json"}
-        ).status_code
-        == 204
-    )
+    assert delete_revision(client, detail, updated.json()["revision"]).status_code == 204
     assert (
         client.get(detail).status_code == 404
         and client.get("/care-reminders").json()["items"] == []
@@ -530,12 +529,7 @@ def test_preview_and_configuration_private_access(
     login(client, "autre@example.com")
     assert client.get(f"{path}/preview", params=params).status_code == 404
     assert client.put(detail, json=payload, headers=csrf_headers(client)).status_code == 404
-    assert (
-        client.delete(
-            detail, headers={**csrf_headers(client), "Content-Type": "application/json"}
-        ).status_code
-        == 404
-    )
+    assert delete_revision(client, detail, created.json()["revision"]).status_code == 404
 
 
 def test_calendar_overflow_stays_explicit(
@@ -621,6 +615,9 @@ def test_stale_reminder_update_preserves_the_saved_change(
     assert (
         stale.status_code == 409 and stale.json()["error"]["code"] == "reminder_revision_conflict"
     )
+    # La confirmation ouverte avant le changement ne doit ni désactiver la règle
+    # commune ni faire disparaître un réglage individuel devenu plus récent.
+    assert_protected_delete(client, detail, initial["revision"], "reminder_revision_conflict")
     assert client.get(read_path).json() == ([current] if general else current)
     effective = client.get("/care-reminders").json()["items"][0]
     assert effective["revision"] == current["revision"] and effective["frequency_interval"] == 2
@@ -788,10 +785,7 @@ def test_specific_overrides_general_and_deletion_restores_current_rule(
     inherited = client.get("/care-reminders", params={"horse_id": future}).json()["items"]
     assert len(inherited) == 1 and inherited[0]["source"] == "general"
     assert inherited[0]["frequency_interval"] == 2 and inherited[0]["due_date"] is None
-    deleted = client.delete(
-        specific.headers["Location"],
-        headers={**csrf_headers(client), "Content-Type": "application/json"},
-    )
+    deleted = delete_revision(client, specific.headers["Location"], specific.json()["revision"])
     assert deleted.status_code == 204
     restored = client.get("/care-reminders", params={"horse_id": reminder_horse}).json()["items"]
     assert len(restored) == 1 and restored[0]["source"] == "general"
@@ -837,27 +831,12 @@ def test_general_deletion_and_foreign_access_leave_exceptions_and_manual_dates(
         ).status_code
         == 404
     )
-    assert (
-        client.delete(
-            path, headers={**csrf_headers(client), "Content-Type": "application/json"}
-        ).status_code
-        == 404
-    )
-    assert (
-        client.delete(
-            f"/care-reminders/general/{uuid4()}",
-            headers={**csrf_headers(client), "Content-Type": "application/json"},
-        ).status_code
-        == 404
-    )
+    assert delete_revision(client, path, general["revision"]).status_code == 404
+    missing = f"/care-reminders/general/{uuid4()}"
+    assert delete_revision(client, missing, general["revision"]).status_code == 404
     post(client, "/auth/logout", {})
     login(client)
-    assert (
-        client.delete(
-            path, headers={**csrf_headers(client), "Content-Type": "application/json"}
-        ).status_code
-        == 204
-    )
+    assert delete_revision(client, path, general["revision"]).status_code == 204
     records = client.get("/care-reminders").json()["items"]
     assert len(records) == 2
     specific["general_reminder_id"] = None

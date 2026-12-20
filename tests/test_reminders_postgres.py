@@ -33,7 +33,14 @@ from crin_serein.horses.models import Horse
 from crin_serein.main import create_app
 from crin_serein.reminders.listing import reminder_calendar, reminder_page
 from crin_serein.reminders.models import CareReminder
-from tests.auth_support import Mailbox, csrf_headers, login, post, register_verified
+from tests.auth_support import (
+    Mailbox,
+    csrf_headers,
+    delete_revision,
+    login,
+    post,
+    register_verified,
+)
 from tests.test_reminder_pagination import assert_sql_calendar_arithmetic, populate_reminder_pages
 
 pytestmark = [
@@ -376,20 +383,13 @@ def test_automatic_reminder_http_with_postgres(reminder_pg_engine: Engine) -> No
                 item for item in bulk.json()["reminders"] if item["horse_id"] == second_horse
             )
             assert second_reminder["due_date"] is None
-            assert (
-                client.delete(
-                    f"/care-reminders/general/{bulk.json()['rule']['id']}",
-                    headers={**csrf_headers(client), "Content-Type": "application/json"},
-                ).status_code
-                == 204
+            rule = changed.json()["rule"]
+            general_path = f"/care-reminders/general/{rule['id']}"
+            assert delete_revision(client, general_path, rule["revision"]).status_code == 204
+            deleted = delete_revision(
+                client, response.headers["Location"], updated.json()["revision"]
             )
-            assert (
-                client.delete(
-                    response.headers["Location"],
-                    headers={**csrf_headers(client), "Content-Type": "application/json"},
-                ).status_code
-                == 204
-            )
+            assert deleted.status_code == 204
             assert client.get("/care-reminders").json()["items"] == []
             with Session(reminder_pg_engine) as database:
                 assert database.get(CareEvent, UUID(care.json()["id"])) is not None

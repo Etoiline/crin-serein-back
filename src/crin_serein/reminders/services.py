@@ -15,7 +15,7 @@ from typing import cast
 from uuid import UUID, uuid4, uuid5
 
 from fastapi import HTTPException
-from sqlalchemy import and_, func, select, update
+from sqlalchemy import and_, delete, func, select, update
 from sqlalchemy.orm import Session
 
 from crin_serein.auth.security import now_utc
@@ -23,6 +23,7 @@ from crin_serein.auth.services import auth_error
 from crin_serein.care.models import CareEvent
 from crin_serein.care.services import validate_care_type
 from crin_serein.horses.models import Horse
+from crin_serein.horses.services import horse_belongs_to
 from crin_serein.reminders.models import CareReminder, GeneralCareReminder
 from crin_serein.reminders.schemas import (
     FrequencyUnit,
@@ -236,11 +237,11 @@ def check_automatic_conflict(
 
 
 def reminder_revision_conflict() -> HTTPException:
-    """Inviter le responsable à relire le réglage avant d'écrire de nouveau."""
+    """Inviter le responsable à relire le réglage avant de le modifier ou de le désactiver."""
     return auth_error(
         409,
         "reminder_revision_conflict",
-        "Ce rappel a été modifié depuis sa lecture. Rechargez-le avant d’enregistrer.",
+        "Ce rappel a été modifié depuis sa lecture. Rechargez-le avant de continuer.",
     )
 
 
@@ -257,7 +258,7 @@ def update_owned_reminder(
     validate_care_type(database, payload.care_type_id)
     if payload.automatic:
         check_automatic_conflict(database, horse_id, payload.care_type_id, reminder_id)
-    owner = select(Horse.id).where(Horse.id == horse_id, Horse.owner_id == owner_id).exists()
+    owner = horse_belongs_to(horse_id, owner_id)
     saved = database.scalars(
         update(CareReminder)
         .where(CareReminder.id == reminder_id, CareReminder.horse_id == horse_id, owner)
@@ -305,3 +306,43 @@ def update_owned_general_reminder(
         owned_general_reminder(database, reminder_id, owner_id)
         raise reminder_revision_conflict()
     return saved
+
+
+def delete_owned_reminder(
+    database: Session, horse_id: UUID, reminder_id: UUID, owner_id: UUID, revision: UUID
+) -> None:
+    """Désactiver uniquement le réglage individuel présenté au responsable.
+
+    La date calculée peut évoluer après un soin. Seule la révision du réglage
+    détermine si sa désactivation et le retour éventuel à la règle générale
+    correspondent encore à la confirmation.
+    """
+    removed = database.scalar(
+        delete(CareReminder)
+        .where(CareReminder.id == reminder_id, CareReminder.horse_id == horse_id)
+        .where(horse_belongs_to(horse_id, owner_id), CareReminder.revision == revision)
+        .returning(CareReminder.id)
+    )
+    if removed is None:
+        owned_reminder(database, horse_id, reminder_id, owner_id)
+        raise reminder_revision_conflict()
+
+
+def delete_owned_general_reminder(
+    database: Session, reminder_id: UUID, owner_id: UUID, revision: UUID
+) -> None:
+    """Retirer la règle commune par son identité et sa révision dans une seule écriture.
+
+    Filtrer par l'identifiant protège aussi une règle recréée pour le même type
+    de soin. Les occurrences héritées sont calculées à la lecture, les exceptions
+    individuelles sont stockées séparément.
+    """
+    removed = database.scalar(
+        delete(GeneralCareReminder)
+        .where(GeneralCareReminder.id == reminder_id, GeneralCareReminder.owner_id == owner_id)
+        .where(GeneralCareReminder.revision == revision)
+        .returning(GeneralCareReminder.id)
+    )
+    if removed is None:
+        owned_general_reminder(database, reminder_id, owner_id)
+        raise reminder_revision_conflict()

@@ -26,7 +26,14 @@ from crin_serein.auth.models import User
 from crin_serein.horses import photos as photo_processing
 from crin_serein.horses.models import Horse
 from crin_serein.horses.photos import add_photos_to_export
-from tests.auth_support import Mailbox, csrf_headers, login, post, register_verified
+from tests.auth_support import (
+    Mailbox,
+    csrf_headers,
+    delete_revision,
+    login,
+    post,
+    register_verified,
+)
 from tests.test_horses import put
 
 
@@ -97,10 +104,11 @@ def test_photo_is_preserved_replaced_removed_and_deleted(horse_client: TestClien
     assert removed["photo_url"] is None
     assert horse_client.get(updated["photo_url"]).status_code == 404
     restored = put(horse_client, removed, {"name": "Serein", "photo": photo()}).json()
-    result = horse_client.delete(
-        f"/horses/{horse['id']}",
-        headers={**csrf_headers(horse_client), "Content-Type": "application/json"},
-    )
+    # La réintroduction d'une photo invalide aussi les confirmations de suppression antérieures.
+    path = f"/horses/{horse['id']}"
+    assert delete_revision(horse_client, path, removed["revision"]).status_code == 409
+    assert horse_client.get(restored["photo_url"]).status_code == 200
+    result = delete_revision(horse_client, path, restored["revision"])
     assert result.status_code == 204
     assert horse_client.get(restored["photo_url"]).status_code == 404
 

@@ -24,7 +24,15 @@ from crin_serein.auth.models import AuthSession
 from crin_serein.auth.security import now_utc
 from crin_serein.care.models import CareEvent, CareType
 from crin_serein.core.config import Settings
-from tests.auth_support import Mailbox, csrf_headers, login, post, register_verified
+from tests.auth_support import (
+    Mailbox,
+    assert_protected_delete,
+    csrf_headers,
+    delete_revision,
+    login,
+    post,
+    register_verified,
+)
 
 
 @pytest.fixture
@@ -75,11 +83,6 @@ def care_input(care_types: dict[str, str], **changes: Any) -> dict[str, Any]:
 def put_care(client: TestClient, path: str, payload: dict[str, Any]) -> Any:
     """Remplacer le soin avec le jeton courant comme le fera le formulaire web."""
     return client.put(path, json=payload, headers=csrf_headers(client))
-
-
-def delete_care(client: TestClient, path: str) -> Any:
-    """Envoyer un DELETE sans corps avec les protections communes aux mutations."""
-    return client.delete(path, headers={**csrf_headers(client), "Content-Type": "application/json"})
 
 
 def test_complete_care_journey(
@@ -141,12 +144,11 @@ def test_complete_care_journey(
         assert saved is not None and str(saved.care_type_id) == care_types["marechal"]
         assert saved.end_date is None
         assert saved.price is None
-    deleted = delete_care(care_client, detail)
+    deleted = delete_revision(care_client, detail, updated["revision"])
     assert deleted.status_code == 204 and deleted.content == b""
     assert deleted.headers["Cache-Control"] == "no-store"
-    assert (
-        care_client.get(detail).status_code == delete_care(care_client, detail).status_code == 404
-    )
+    assert care_client.get(detail).status_code == 404
+    assert delete_revision(care_client, detail, updated["revision"]).status_code == 404
     assert care_client.get(path).json()["items"] == []
     assert care_client.get(f"/horses/{horse_id}").status_code == 200
     assert care_client.get("/care-types").json() == catalog.json()
@@ -805,6 +807,7 @@ def test_stale_care_update_preserves_the_saved_change(
     assert current["revision"] != initial["revision"]
     stale = put_care(care_client, detail, draft | {"revision": initial["revision"]})
     assert stale.status_code == 409 and stale.json()["error"]["code"] == "care_revision_conflict"
+    assert_protected_delete(care_client, detail, initial["revision"], "care_revision_conflict")
     assert care_client.get(detail).json() == current
 
     latest = put_care(
@@ -832,7 +835,7 @@ def test_wrong_horse_and_foreign_account_cannot_access_care(
     for response in (
         care_client.get(wrong_detail),
         put_care(care_client, wrong_detail, payload),
-        delete_care(care_client, wrong_detail),
+        delete_revision(care_client, wrong_detail, care["revision"]),
     ):
         assert response.status_code == 404 and response.json() == missing.json()
     with TestClient(care_client.app, headers={"Origin": settings.public_web_url}) as other:
@@ -844,7 +847,7 @@ def test_wrong_horse_and_foreign_account_cannot_access_care(
         for response in (
             other.get(detail),
             put_care(other, detail, payload),
-            delete_care(other, detail),
+            delete_revision(other, detail, care["revision"]),
         ):
             assert response.status_code == 404 and response.json() == missing.json()
         # Le client secondaire partage le lifespan et le moteur SQLite : vérifier
@@ -899,7 +902,7 @@ def test_absent_expired_and_revoked_sessions_are_rejected(
         assert auth_client.get(target).status_code == 401
     assert post(auth_client, path, care_input(care_types)).status_code == 401
     assert put_care(auth_client, detail, payload).status_code == 401
-    assert delete_care(auth_client, detail).status_code == 401
+    assert delete_revision(auth_client, detail, payload["revision"]).status_code == 401
     register_verified(auth_client, mailbox)
     assert login(auth_client).status_code == 200
     with Session(database_engine) as database:
@@ -911,7 +914,7 @@ def test_absent_expired_and_revoked_sessions_are_rejected(
         assert auth_client.get(target).status_code == 401
     assert post(auth_client, path, care_input(care_types)).status_code == 401
     assert put_care(auth_client, detail, payload).status_code == 401
-    assert delete_care(auth_client, detail).status_code == 401
+    assert delete_revision(auth_client, detail, payload["revision"]).status_code == 401
     assert login(auth_client).status_code == 200
     assert post(auth_client, "/auth/logout", {}).status_code == 204
     assert auth_client.get("/care-types").status_code == 401
@@ -934,7 +937,10 @@ def test_failed_commit_keeps_previous_care(
 
     def fail_care_commit(database: Session) -> None:
         """Refuser seulement une transaction qui tente de changer un soin."""
-        if any(
+        # Un DELETE direct ne passe pas par Session.deleted. Vérifier la disparition
+        # dans cette transaction avant de simuler la panne et le retour arrière.
+        deleted = operation == "delete" and database.get(CareEvent, UUID(care["id"])) is None
+        if deleted or any(
             isinstance(item, CareEvent)
             for item in (*database.new, *database.identity_map.values(), *database.deleted)
         ):
@@ -951,7 +957,7 @@ def test_failed_commit_keeps_previous_care(
             care_input(care_types, notes="Changement refusé", revision=care["revision"]),
         )
     else:
-        response = delete_care(care_client, detail)
+        response = delete_revision(care_client, detail, care["revision"])
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "service_unavailable"
     assert "SQL privé" not in response.text

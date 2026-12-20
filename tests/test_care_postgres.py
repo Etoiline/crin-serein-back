@@ -30,7 +30,14 @@ from crin_serein.core.config import Settings
 from crin_serein.db.session import create_database_engine
 from crin_serein.horses.models import Horse
 from crin_serein.main import create_app
-from tests.auth_support import Mailbox, csrf_headers, login, post, register_verified
+from tests.auth_support import (
+    Mailbox,
+    csrf_headers,
+    delete_revision,
+    login,
+    post,
+    register_verified,
+)
 
 pytestmark = [
     pytest.mark.postgres,
@@ -184,7 +191,8 @@ def test_care_constraints_and_owned_horse_deletion(care_pg_engine: Engine) -> No
             register_verified(client, mailbox, emails[0])
             assert login(client, emails[0]).status_code == 200
             owner_id = UUID(client.get("/auth/me").json()["user"]["id"])
-            horse_id = UUID(post(client, "/horses", {"name": "Serein"}).json()["id"])
+            horse = post(client, "/horses", {"name": "Serein"}).json()
+            horse_id = UUID(horse["id"])
             kept_horse_id = UUID(post(client, "/horses", {"name": "Autre"}).json()["id"])
             now = now_utc()
             with Session(care_pg_engine) as database:
@@ -247,12 +255,21 @@ def test_care_constraints_and_owned_horse_deletion(care_pg_engine: Engine) -> No
             assert post(client, "/auth/logout", {}).status_code == 204
             register_verified(client, mailbox, emails[1])
             assert login(client, emails[1]).status_code == 200
-            headers = {**csrf_headers(client), "Content-Type": "application/json"}
-            assert client.delete(f"/horses/{horse_id}", headers=headers).status_code == 404
+            path = f"/horses/{horse_id}"
+            assert delete_revision(client, path, horse["revision"]).status_code == 404
             assert post(client, "/auth/logout", {}).status_code == 204
             assert login(client, emails[0]).status_code == 200
-            headers = {**csrf_headers(client), "Content-Type": "application/json"}
-            assert client.delete(f"/horses/{horse_id}", headers=headers).status_code == 204
+            # Un changement de la fiche pendant la confirmation doit épargner
+            # aussi ses deux soins. La cascade ne part qu'après une nouvelle lecture.
+            updated = client.put(
+                path,
+                json={"name": "Serein du pré", "revision": horse["revision"]},
+                headers=csrf_headers(client),
+            )
+            assert updated.status_code == 200
+            assert delete_revision(client, path, horse["revision"]).status_code == 409
+            assert client.get(f"{path}/care-events").json()["total"] == 2
+            assert delete_revision(client, path, updated.json()["revision"]).status_code == 204
             with Session(care_pg_engine) as database:
                 assert (
                     database.scalars(
@@ -464,18 +481,11 @@ def test_postgres_care_api_journey(care_pg_engine: Engine) -> None:
                 ).status_code
                 == 404
             )
-            assert (
-                client.delete(
-                    detail, headers={**csrf_headers(client), "Content-Type": "application/json"}
-                ).status_code
-                == 404
-            )
+            assert delete_revision(client, detail, updated["revision"]).status_code == 404
             assert post(client, "/auth/logout", {}).status_code == 204
             assert login(client, emails[0]).status_code == 200
             assert client.get(detail).json() == updated
-            deleted = client.delete(
-                detail, headers={**csrf_headers(client), "Content-Type": "application/json"}
-            )
+            deleted = delete_revision(client, detail, updated["revision"])
             assert deleted.status_code == 204 and deleted.content == b""
             assert client.get(path).json()["items"] == []
             assert client.get(f"/horses/{horse_id}").status_code == 200

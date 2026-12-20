@@ -1,4 +1,4 @@
-"""Contrôler la propriété des fiches et confirmer leurs modifications par révision.
+"""Contrôler la propriété et la révision des fiches à la modification et à la suppression.
 
 Les appelants fournissent l'UUID du responsable issu de la session, jamais d'un champ de
 formulaire. Le même refus couvre une fiche absente et une fiche étrangère, afin que la
@@ -9,8 +9,9 @@ from collections.abc import Mapping
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.sql import ColumnElement
 
 from crin_serein.auth.security import now_utc
 from crin_serein.auth.services import auth_error
@@ -32,12 +33,21 @@ def owned_horse(database: Session, horse_id: UUID, owner_id: UUID) -> Horse:
     return horse
 
 
+def horse_belongs_to(horse_id: UUID, owner_id: UUID) -> ColumnElement[bool]:
+    """Inclure la propriété du cheval dans les écritures de ses soins et rappels.
+
+    La sous-requête reste dans l'instruction SQL qui vérifie aussi le rattachement
+    au cheval demandé. Elle évite une lecture de la fiche avant chaque suppression.
+    """
+    return select(Horse.id).where(Horse.id == horse_id, Horse.owner_id == owner_id).exists()
+
+
 def horse_revision_conflict() -> HTTPException:
-    """Signaler qu'une fiche autorisée doit être relue avant modification."""
+    """Inviter le responsable à relire la fiche avant de confirmer l'opération."""
     return auth_error(
         409,
         "horse_revision_conflict",
-        "Cette fiche a été modifiée depuis sa lecture. Rechargez-la avant d’enregistrer.",
+        "Cette fiche a été modifiée depuis sa lecture. Rechargez-la avant de continuer.",
     )
 
 
@@ -66,3 +76,22 @@ def update_owned_horse(
     result = HorseView.model_validate(saved)
     database.commit()
     return result
+
+
+def delete_owned_horse(database: Session, horse_id: UUID, owner_id: UUID, revision: UUID) -> None:
+    """Déclencher les cascades uniquement si la fiche correspond à la confirmation.
+
+    Un autre onglet peut enregistrer une nouvelle révision pendant l'attente du
+    verrou. PostgreSQL réévalue le prédicat du DELETE sur la ligne alors courante.
+    Sans ligne supprimée, les soins et rappels associés restent donc intacts.
+    """
+    removed = database.scalar(
+        delete(Horse)
+        .where(Horse.id == horse_id, Horse.owner_id == owner_id, Horse.revision == revision)
+        .returning(Horse.id)
+    )
+    if removed is None:
+        # Seule une fiche encore accessible peut produire un conflit. Un second
+        # effacement et une fiche étrangère reçoivent le même 404 que la lecture.
+        owned_horse(database, horse_id, owner_id)
+        raise horse_revision_conflict()

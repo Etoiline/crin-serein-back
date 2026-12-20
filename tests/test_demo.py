@@ -27,7 +27,14 @@ from crin_serein.demo.seed import DEMO_USER_ID, seed_demo
 from crin_serein.horses.models import Horse
 from crin_serein.horses.photos import normalize_photo
 from crin_serein.main import create_app
-from tests.auth_support import Mailbox, csrf_headers, login, post, register_verified
+from tests.auth_support import (
+    Mailbox,
+    csrf_headers,
+    delete_revision,
+    login,
+    post,
+    register_verified,
+)
 from tests.test_horse_photos import photo
 from tests.test_horses import put
 
@@ -87,11 +94,6 @@ def demo_login(client: TestClient) -> None:
     assert response.json()["terms_acceptance_required"] is False
 
 
-def demo_delete(client: TestClient, path: str) -> Response:
-    """Conserver le type JSON exigé par le CSRF, même pour une suppression sans corps."""
-    return client.delete(path, headers={**csrf_headers(client), "Content-Type": "application/json"})
-
-
 def test_demo_can_edit_carnet_and_logout(demo_client: TestClient) -> None:
     """Créer, modifier et supprimer un cheval, son soin et son rappel avec le compte public."""
     demo_login(demo_client)
@@ -141,24 +143,13 @@ def test_demo_can_edit_carnet_and_logout(demo_client: TestClient) -> None:
     )
     assert updated_reminder.status_code == 200
     assert updated_reminder.json()["due_date"] == updated_date
-    for resource in (care_url, reminder_url):
-        assert (
-            demo_client.delete(
-                resource,
-                headers={**csrf_headers(demo_client), "Content-Type": "application/json"},
-            ).status_code
-            == 204
-        )
-    assert (
-        demo_client.delete(
-            f"/horses/{horse_id}",
-            headers={
-                **csrf_headers(demo_client),
-                "Content-Type": "application/json",
-            },
-        ).status_code
-        == 204
-    )
+    # Chaque modification a remplacé la révision initiale, y compris en démo.
+    for resource, saved in (
+        (care_url, updated_care),
+        (reminder_url, updated_reminder),
+        (f"/horses/{horse_id}", updated),
+    ):
+        assert delete_revision(demo_client, resource, saved.json()["revision"]).status_code == 204
     assert post(demo_client, "/auth/logout", {}).status_code == 204
     assert demo_client.get("/horses").status_code == 401
 
@@ -279,8 +270,9 @@ def test_demo_horse_quota_frees_space_after_delete_and_reset(
     assert refused.json()["error"]["code"] == "demo_horse_limit"
     assert demo_client.get("/horses").json()["total"] == 4
     path = f"/horses/{created.json()['id']}"
-    assert put(demo_client, created.json(), {"name": "Correction"}).status_code == 200
-    assert demo_delete(demo_client, path).status_code == 204
+    updated = put(demo_client, created.json(), {"name": "Correction"})
+    assert updated.status_code == 200
+    assert delete_revision(demo_client, path, updated.json()["revision"]).status_code == 204
     assert post(demo_client, "/horses", {"name": "Place libérée"}).status_code == 201
     seed_demo(catalog, demo_settings, force=True)
     assert post(demo_client, "/horses", {"name": "Après restauration"}).status_code == 201
@@ -302,15 +294,13 @@ def test_demo_care_quota_keeps_updates_and_deletions_available(
     assert refused.status_code == 409
     assert refused.json()["error"]["code"] == "demo_care_limit"
     item = f"{path}/{created.json()['id']}"
-    assert (
-        demo_client.put(
-            item,
-            json={**payload, "notes": "Correction", "revision": created.json()["revision"]},
-            headers=csrf_headers(demo_client),
-        ).status_code
-        == 200
+    updated = demo_client.put(
+        item,
+        json={**payload, "notes": "Correction", "revision": created.json()["revision"]},
+        headers=csrf_headers(demo_client),
     )
-    assert demo_delete(demo_client, item).status_code == 204
+    assert updated.status_code == 200
+    assert delete_revision(demo_client, item, updated.json()["revision"]).status_code == 204
     assert post(demo_client, path, payload).status_code == 201
     assert demo_client.get("/care-events").json()["total"] == 41
 
@@ -331,26 +321,22 @@ def test_demo_reminder_quota_combines_individual_and_general_rules(
     refused = post(demo_client, "/care-reminders/automatic", general)
     assert refused.status_code == 409
     assert refused.json()["error"]["code"] == "demo_reminder_limit"
-    assert demo_delete(demo_client, f"{path}/{created.json()['id']}").status_code == 204
+    item = f"{path}/{created.json()['id']}"
+    assert delete_revision(demo_client, item, created.json()["revision"]).status_code == 204
     shared = post(demo_client, "/care-reminders/automatic", general)
     assert shared.status_code == 200
     refused = post(demo_client, path, payload)
     assert refused.status_code == 409
     assert refused.json()["error"]["code"] == "demo_reminder_limit"
     shared_path = f"/care-reminders/general/{shared.json()['rule']['id']}"
-    assert (
-        demo_client.put(
-            shared_path,
-            json={
-                **general,
-                "frequency_interval": 2,
-                "revision": shared.json()["rule"]["revision"],
-            },
-            headers=csrf_headers(demo_client),
-        ).status_code
-        == 200
+    updated = demo_client.put(
+        shared_path,
+        json={**general, "frequency_interval": 2, "revision": shared.json()["rule"]["revision"]},
+        headers=csrf_headers(demo_client),
     )
-    assert demo_delete(demo_client, shared_path).status_code == 204
+    assert updated.status_code == 200
+    revision = updated.json()["rule"]["revision"]
+    assert delete_revision(demo_client, shared_path, revision).status_code == 204
     assert post(demo_client, path, payload).status_code == 201
 
 
@@ -406,8 +392,9 @@ def test_demo_write_limit_survives_login_and_keeps_reads_and_other_visitors(
     created = post(demo_client, "/horses", {"name": "Essai"})
     assert created.status_code == 201
     path = f"/horses/{created.json()['id']}"
-    assert put(demo_client, created.json(), {"name": "Correction"}).status_code == 200
-    refused = demo_delete(demo_client, path)
+    updated = put(demo_client, created.json(), {"name": "Correction"})
+    assert updated.status_code == 200
+    refused = delete_revision(demo_client, path, updated.json()["revision"])
     assert refused.status_code == 429
     assert refused.headers["Retry-After"] == "60"
     assert refused.json()["error"]["code"] == "demo_write_limited"
@@ -421,7 +408,7 @@ def test_demo_write_limit_survives_login_and_keeps_reads_and_other_visitors(
     )
     try:
         other.cookies.update(demo_client.cookies)
-        assert demo_delete(other, path).status_code == 204
+        assert delete_revision(other, path, updated.json()["revision"]).status_code == 204
     finally:
         other.close()
     instant += timedelta(seconds=61)

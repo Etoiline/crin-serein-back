@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Query, Response
 
+from crin_serein.api import DeleteRevision
 from crin_serein.auth.dependencies import AcceptedUser, AuthSettings, CsrfSession, Database
 from crin_serein.auth.schemas import ErrorView
 from crin_serein.auth.security import now_utc
@@ -33,7 +34,12 @@ from crin_serein.horses.schemas import (
     HorseUpdateInput,
     HorseView,
 )
-from crin_serein.horses.services import horse_revision_conflict, owned_horse, update_owned_horse
+from crin_serein.horses.services import (
+    delete_owned_horse,
+    horse_revision_conflict,
+    owned_horse,
+    update_owned_horse,
+)
 
 router = APIRouter(
     prefix="/horses",
@@ -136,13 +142,13 @@ def update_horse(
 
 
 @router.delete("/{horse_id}", status_code=204)
-def delete_horse(horse_id: UUID, database: Database, csrf: CsrfSession, user: DemoWriter) -> None:
-    """Supprimer la fiche du responsable et ses soins, puis confirmer après le commit.
-
-    La référence SQL CASCADE retire l'historique de cette fiche dans la même
-    transaction. Un refus de propriété ou une panne conserve la fiche et ses
-    soins sans confirmer de succès ; le compte et le catalogue sont conservés.
-    """
-    horse = owned_horse(database, horse_id, user.id)
-    database.delete(horse)
+def delete_horse(
+    horse_id: UUID,
+    revision: DeleteRevision,
+    database: Database,
+    csrf: CsrfSession,
+    user: DemoWriter,
+) -> None:
+    """Supprimer la version confirmée de la fiche avec ses soins et rappels individuels."""
+    delete_owned_horse(database, horse_id, user.id, revision)
     database.commit()

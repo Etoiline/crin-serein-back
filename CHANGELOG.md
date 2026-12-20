@@ -1,5 +1,6 @@
 # Changelog
 
+- Require `X-Revision` and check ownership and revision atomically when deleting horses, care events, and individual or general reminders.
 - Update FastAPI, Pydantic, SQLAlchemy, Psycopg, Uvicorn, and backend development tools, and refresh the Poetry lockfile.
 - Verify data preservation and constraints across Alembic upgrades and downgrades on a populated database, and wait for PostgreSQL to accept TCP connections before setup.
 - Run bounded background cleanup of revoked or expired sessions and expired links, with indexed revocations and PostgreSQL lock skipping.

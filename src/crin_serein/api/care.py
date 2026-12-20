@@ -15,6 +15,7 @@ from uuid import UUID
 from fastapi import APIRouter, Query, Response
 from sqlalchemy import func, select
 
+from crin_serein.api import DeleteRevision
 from crin_serein.auth.dependencies import AcceptedUser, AuthSettings, CsrfSession, Database
 from crin_serein.auth.schemas import ErrorView
 from crin_serein.auth.security import now_utc
@@ -32,6 +33,7 @@ from crin_serein.care.services import (
     care_history_page,
     care_history_query,
     care_revision_conflict,
+    delete_owned_care,
     owned_care,
     update_owned_care,
     validate_care_type,
@@ -154,9 +156,13 @@ def update_care_event(
 
 @router.delete("/horses/{horse_id}/care-events/{care_id}", status_code=204)
 def delete_care_event(
-    horse_id: UUID, care_id: UUID, database: Database, csrf: CsrfSession, user: DemoWriter
+    horse_id: UUID,
+    care_id: UUID,
+    revision: DeleteRevision,
+    database: Database,
+    csrf: CsrfSession,
+    user: DemoWriter,
 ) -> None:
-    """Retirer uniquement le soin autorisé et attendre le commit avant le 204 sans corps."""
-    care = owned_care(database, horse_id, care_id, user.id)
-    database.delete(care)
+    """Retirer le soin à la révision confirmée et attendre le commit avant le 204."""
+    delete_owned_care(database, horse_id, care_id, user.id, revision)
     database.commit()

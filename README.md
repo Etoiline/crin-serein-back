@@ -76,8 +76,8 @@ suivis dans les [travaux à terminer](../crin-serein-doc/a-faire.md).
 
 Le premier [carnet chevaux](../crin-serein-doc/chevaux.md) est validé le 11 octobre 2026 :
 liste, ajout, consultation, modification et suppression par le seul responsable authentifié.
-`DELETE /horses/{horse_id}` vérifie la session, l'origine et le CSRF puis confirme
-la suppression définitive par un `204` sans corps après le commit.
+`DELETE /horses/{horse_id}` vérifie la session, l'origine, le CSRF et la révision
+confirmée. Il renvoie `204` sans corps après le commit.
 `0005_horses` ajoute sa table sans modifier les comptes et sessions. Le [guide de test](../crin-serein-doc/guides/tester-chevaux.md)
 décrit les essais sur PostgreSQL et le navigateur réels.
 
@@ -98,6 +98,25 @@ vérifie l'identifiant, le responsable et la révision, puis écrit les champs e
 la photo avec une nouvelle révision. Une révision dépassée reçoit
 `409 horse_revision_conflict` et le client doit relire la fiche.
 Appliquer la migration et coordonner la mise à jour de l'API avec celle du web.
+
+Pour supprimer un cheval, un soin, un rappel individuel ou une règle générale,
+envoyer un `DELETE` sans corps avec `X-Revision` contenant l'UUID `revision` de la
+version présentée à l'utilisateur. Conserver le cookie, le jeton CSRF et
+`Content-Type: application/json`. Un en-tête absent ou invalide entraîne
+`422 validation_error` sur `revision`, y compris pour un ancien client.
+
+La base vérifie l'identifiant, le responsable et la révision dans le même
+`DELETE`. Pour un soin ou un rappel individuel, elle vérifie aussi le rattachement
+au cheval demandé. Si aucune ligne n'est supprimée, une lecture
+privée distingue une version dépassée (`409`, même code que pour le `PUT`)
+d'une ressource absente ou inaccessible (`404`). Deux suppressions simultanées
+d'une même version donnent un seul `204`. La révision de la fiche porte sur le
+cheval et sa photo. Les soins et rappels ont leurs propres révisions.
+
+Ces contrôles réutilisent les colonnes existantes des migrations `0017` et
+`0018`. Les [tests de concurrence](tests/test_deletions_postgres.py) reproduisent
+sur PostgreSQL une modification pendant la suppression, puis deux suppressions
+simultanées depuis des sessions distinctes.
 
 La pagination des chevaux, demandée le 25 octobre 2026, est validée le 26 octobre 2026.
 `GET /horses` renvoie `{ items, total, all_total, offset, limit }`, avec 25 fiches
@@ -123,7 +142,8 @@ contrôlent le responsable en SQL, avec sessions, origine et CSRF réutilisés.
 Le catalogue et les soins portent `Cache-Control: no-store`, erreurs comprises.
 Le soin retourné contient un UUID `revision`. `PUT` exige la révision lue lors
 de l’ouverture du formulaire et la renouvelle dans la même instruction SQL que
-les champs du soin. Une révision dépassée reçoit `409 care_revision_conflict`.
+les champs du soin. Pour `DELETE`, envoyer cette révision dans `X-Revision`.
+Une révision dépassée reçoit `409 care_revision_conflict`.
 La lecture privée `GET /care-events` regroupe les soins de tous les chevaux du
 responsable connecté. Ses paramètres facultatifs `horse_id` et `care_type_id`
 se combinent ; la jointure SQL exclut les autres comptes avant chargement.
@@ -231,8 +251,9 @@ contrôles SQL et refus publics sont réutilisés. La suppression du cheval reti
 rappels par cascade. Ces contrats et la présentation web sont validés le 14 octobre 2026 ;
 les notifications et le parcours de réalisation depuis un rappel restent à développer.
 
-Les `PUT` des rappels individuels et des règles générales exigent aussi l’UUID
-`revision` du réglage lu. Une révision dépassée reçoit `409 reminder_revision_conflict`.
+Pour les rappels individuels et les règles générales, utiliser l'UUID `revision`
+du réglage dans le corps du `PUT` ou l'en-tête `X-Revision` du `DELETE`.
+Une révision dépassée reçoit `409 reminder_revision_conflict`.
 Les échéances héritées portent la révision de leur règle générale. Un soin qui
 recalcule une échéance laisse la révision du réglage intacte.
 La migration `0018_care_reminder_revisions` initialise les soins et rappels existants.

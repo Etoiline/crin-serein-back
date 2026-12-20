@@ -127,6 +127,12 @@ async def public_validation_error(request: Request, error: RequestValidationErro
                 if item["loc"] and str(item["loc"][-1]) in allowed
             }
         )
+        # Le même champ public désigne la révision du corps d'un PUT et celle de
+        # l'en-tête d'un DELETE. Ne jamais renvoyer la valeur fautive au navigateur.
+        if request.method == "DELETE" and any(
+            item["loc"] == ("header", "X-Revision") for item in error.errors()
+        ):
+            fields = sorted(set(fields) | {"revision"})
         if (
             not care_request
             and not reminder_request

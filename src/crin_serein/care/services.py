@@ -12,7 +12,7 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import Select, func, select, update
+from sqlalchemy import Select, delete, func, select, update
 from sqlalchemy.orm import Session
 
 from crin_serein.auth.security import now_utc
@@ -21,7 +21,7 @@ from crin_serein.care.models import CareEvent, CareType
 from crin_serein.care.schemas import CareListView, CareView
 from crin_serein.care.search import care_search_condition
 from crin_serein.horses.models import Horse
-from crin_serein.horses.services import owned_horse
+from crin_serein.horses.services import horse_belongs_to, owned_horse
 
 
 def care_history_query(
@@ -126,11 +126,11 @@ def owned_care(database: Session, horse_id: UUID, care_id: UUID, owner_id: UUID)
 
 
 def care_revision_conflict() -> HTTPException:
-    """Inviter le responsable à relire le soin avant une nouvelle sauvegarde."""
+    """Inviter le responsable à relire le soin avant de confirmer l'opération."""
     return auth_error(
         409,
         "care_revision_conflict",
-        "Ce soin a été modifié depuis sa lecture. Rechargez-le avant d’enregistrer.",
+        "Ce soin a été modifié depuis sa lecture. Rechargez-le avant de continuer.",
     )
 
 
@@ -143,7 +143,7 @@ def update_owned_care(
     changes: Mapping[str, object],
 ) -> CareView:
     """Vérifier le responsable et la révision dans l'instruction qui enregistre le soin."""
-    owner = select(Horse.id).where(Horse.id == horse_id, Horse.owner_id == owner_id).exists()
+    owner = horse_belongs_to(horse_id, owner_id)
     saved = database.scalars(
         update(CareEvent)
         .where(CareEvent.id == care_id, CareEvent.horse_id == horse_id, owner)
@@ -159,3 +159,23 @@ def update_owned_care(
     result = CareView.model_validate(saved)
     database.commit()
     return result
+
+
+def delete_owned_care(
+    database: Session, horse_id: UUID, care_id: UUID, owner_id: UUID, revision: UUID
+) -> None:
+    """Retirer le soin présenté, même si plusieurs onglets écrivent simultanément.
+
+    La révision porte sur le soin lui-même. Une correction de prix ou de date
+    invalide la confirmation et conserve les données des dépenses et des rappels.
+    """
+    removed = database.scalar(
+        delete(CareEvent)
+        .where(CareEvent.id == care_id, CareEvent.horse_id == horse_id)
+        .where(horse_belongs_to(horse_id, owner_id), CareEvent.revision == revision)
+        .returning(CareEvent.id)
+    )
+    if removed is None:
+        # La lecture distingue le conflit d'un soin absent, étranger ou lié à un autre cheval.
+        owned_care(database, horse_id, care_id, owner_id)
+        raise care_revision_conflict()

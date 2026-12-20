@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 
 from crin_serein.api import account_security
 from crin_serein.auth import dependencies, session_services
-from crin_serein.auth.maintenance import purge_expired_rate_limits
+from crin_serein.auth.maintenance import purge_authentication_records, purge_expired_rate_limits
 from crin_serein.auth.models import AuthRateLimit, AuthSession, User
 from crin_serein.auth.security import hash_password, now_utc, token_digest, verify_password
 from crin_serein.auth.services import rate_allowed, revoke_account_access
@@ -43,6 +43,7 @@ from tests.auth_support import (
     register_verified,
     request_change,
 )
+from tests.test_auth_maintenance import prepare_cleanup_rows, remaining_rows
 
 pytestmark = [
     pytest.mark.postgres,
@@ -95,6 +96,49 @@ def test_quota_cleanup_skips_locked_counters_and_revisits_them(pg_engine: Engine
         event.remove(pg_engine, "begin", bound_lock_wait)
         with Session(pg_engine) as database, database.begin():
             database.execute(delete(AuthRateLimit).where(AuthRateLimit.key.in_(keys)))
+
+
+def test_authentication_cleanup_skips_locked_rows_in_each_category(pg_engine: Engine) -> None:
+    """Retirer les autres lignes des quatre lots pendant que les premières sont verrouillées."""
+    # La date ancienne réserve la purge aux données fictives de ce scénario.
+    instant = datetime(1970, 1, 1, tzinfo=UTC)
+    owner_id, groups = prepare_cleanup_rows(pg_engine, instant)
+
+    def bound_lock_wait(connection: Connection) -> None:
+        """Faire échouer rapidement le scénario si la sélection attendait un verrou."""
+        connection.exec_driver_sql("SET LOCAL lock_timeout = '2s'")
+
+    event.listen(pg_engine, "begin", bound_lock_wait)
+    try:
+        with Session(pg_engine) as locker:
+            for group in groups:
+                if group.obsolete:
+                    locker.execute(
+                        select(group.model.id)
+                        .where(group.model.id == group.ids[0])
+                        .with_for_update()
+                    ).scalar_one()
+            assert purge_authentication_records(pg_engine, 2, instant) == 8
+            for group in groups:
+                assert remaining_rows(locker, group) == set(
+                    group.ids[:1] if group.obsolete else group.ids
+                )
+        assert purge_authentication_records(pg_engine, 2, instant) == 4
+        assert purge_authentication_records(pg_engine, 2, instant) == 0
+        with Session(pg_engine) as database:
+            for group in groups:
+                assert remaining_rows(database, group) == (
+                    set() if group.obsolete else set(group.ids)
+                )
+    finally:
+        event.remove(pg_engine, "begin", bound_lock_wait)
+        # Le groupe des sessions contient aussi une session anonyme, indépendante du compte.
+        session_ids = [
+            identifier for group in groups if group.model is AuthSession for identifier in group.ids
+        ]
+        with Session(pg_engine) as database, database.begin():
+            database.execute(delete(AuthSession).where(AuthSession.id.in_(session_ids)))
+            database.execute(delete(User).where(User.id == owner_id))
 
 
 @pytest.fixture

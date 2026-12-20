@@ -1,4 +1,4 @@
-"""Vérifier le coût des quotas et leur nettoyage indépendant du trafic HTTP.
+"""Vérifier le coût des quotas et le cycle de vie des purges techniques.
 
 Les horloges fixes démontrent les bornes des fenêtres ; les événements imposent les
 courses sans attente arbitraire. SQLite vérifie les transactions et contrats locaux,
@@ -146,10 +146,24 @@ def test_cleanup_rejects_an_unbounded_batch(database_engine: Engine, batch_size:
         maintenance.purge_expired_rate_limits(database_engine, batch_size)
 
 
+@pytest.mark.parametrize("auth_cleanup", [False, True])
 def test_cleanup_retries_after_failure_and_stops_without_waiting(
-    database_engine: Engine, settings: Settings, caplog: pytest.LogCaptureFixture
+    database_engine: Engine,
+    settings: Settings,
+    caplog: pytest.LogCaptureFixture,
+    auth_cleanup: bool,
 ) -> None:
     """Une panne est retentée après l'intervalle, sans secret SQL dans le journal."""
+    sweep_name = "purge_authentication_records" if auth_cleanup else "purge_expired_rate_limits"
+    worker = maintenance.auth_cleanup_loop if auth_cleanup else maintenance.rate_limit_cleanup_loop
+    batch_size = (
+        settings.auth_cleanup_batch_size if auth_cleanup else settings.rate_limit_cleanup_batch_size
+    )
+    interval = (
+        settings.auth_cleanup_interval_seconds
+        if auth_cleanup
+        else settings.rate_limit_cleanup_interval_seconds
+    )
 
     async def exercise() -> None:
         """Déclencher le prochain intervalle virtuellement, puis arrêter le worker."""
@@ -174,13 +188,13 @@ def test_cleanup_retries_after_failure_and_stops_without_waiting(
             await wait_for(event_wait, timeout=2)
 
         with (
-            patch.object(maintenance, "purge_expired_rate_limits", side_effect=sweep) as purge,
+            patch.object(maintenance, sweep_name, side_effect=sweep) as purge,
             patch.object(asyncio, "wait_for", side_effect=next_interval),
         ):
-            await maintenance.rate_limit_cleanup_loop(database_engine, settings, stopped)
+            await worker(database_engine, settings, stopped)
             assert purge.call_count == 2
-            purge.assert_called_with(database_engine, settings.rate_limit_cleanup_batch_size)
-        assert intervals == [settings.rate_limit_cleanup_interval_seconds] * 2
+            purge.assert_called_with(database_engine, batch_size)
+        assert intervals == [interval] * 2
 
     with caplog.at_level(logging.ERROR, logger=maintenance.__name__):
         asyncio.run(exercise())
@@ -189,8 +203,19 @@ def test_cleanup_retries_after_failure_and_stops_without_waiting(
 
 
 @pytest.mark.parametrize("demo_mode", [False, True])
+@pytest.mark.parametrize(
+    ("setting_name", "worker_name"),
+    [
+        ("rate_limit_cleanup_enabled", "rate_limit_cleanup_loop"),
+        ("auth_cleanup_enabled", "auth_cleanup_loop"),
+    ],
+)
 def test_lifespan_runs_cleanup_without_email_or_account_jobs(
-    database_engine: Engine, settings: Settings, demo_mode: bool
+    database_engine: Engine,
+    settings: Settings,
+    demo_mode: bool,
+    setting_name: str,
+    worker_name: str,
 ) -> None:
     """Le transport injecté et la démo n'empêchent ni le démarrage ni l'arrêt de la purge."""
     configuration = Settings(
@@ -200,7 +225,7 @@ def test_lifespan_runs_cleanup_without_email_or_account_jobs(
             "demo_mode": demo_mode,
             "account_jobs_enabled": False,
             "email_mode": "disabled",
-            "rate_limit_cleanup_enabled": True,
+            setting_name: True,
         },
     )
     started = Event()
@@ -216,7 +241,7 @@ def test_lifespan_runs_cleanup_without_email_or_account_jobs(
         lifecycle.append("stopped")
 
     with (
-        patch.object(main, "rate_limit_cleanup_loop", side_effect=cleanup),
+        patch.object(main, worker_name, side_effect=cleanup),
         # La restauration du carnet fictif est couverte par test_demo ; ce test
         # observe uniquement l'indépendance des tâches et leur ordre d'arrêt.
         patch.object(main, "seed_demo"),
@@ -228,9 +253,12 @@ def test_lifespan_runs_cleanup_without_email_or_account_jobs(
         assert lifecycle == ["started", "stopped", "disposed"]
 
 
-def test_lifespan_can_disable_cleanup(database_engine: Engine, settings: Settings) -> None:
+@pytest.mark.parametrize("worker_name", ["rate_limit_cleanup_loop", "auth_cleanup_loop"])
+def test_lifespan_can_disable_cleanup(
+    database_engine: Engine, settings: Settings, worker_name: str
+) -> None:
     """La fixture isole les tests HTTP ; un ordonnanceur externe peut aussi prendre le relais."""
-    with patch.object(main, "rate_limit_cleanup_loop") as cleanup:
+    with patch.object(main, worker_name) as cleanup:
         with TestClient(main.create_app(settings, database_engine, Mailbox())):
             cleanup.assert_not_called()
         cleanup.assert_not_called()
@@ -243,6 +271,10 @@ def test_lifespan_can_disable_cleanup(database_engine: Engine, settings: Setting
         ("rate_limit_cleanup_batch_size", 10001),
         ("rate_limit_cleanup_interval_seconds", 0),
         ("rate_limit_cleanup_interval_seconds", 3601),
+        ("auth_cleanup_batch_size", 0),
+        ("auth_cleanup_batch_size", 10001),
+        ("auth_cleanup_interval_seconds", 0),
+        ("auth_cleanup_interval_seconds", 3601),
     ],
 )
 def test_cleanup_configuration_is_bounded(settings: Settings, field: str, value: int) -> None:

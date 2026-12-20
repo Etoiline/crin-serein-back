@@ -516,6 +516,38 @@ Le scénario dédié de `tests/test_auth_postgres.py` vérifie les verrous sur l
 réel. Les autres applications de test désactivent la tâche automatique, y compris
 l'API de santé de la pile CI, pour laisser ces scénarios piloter leur horloge.
 
+## Purge des sessions et des liens d'authentification
+
+La création d'une session ou d'un lien et le changement d'email réservent leurs
+écritures au compte et à l'accès concernés. La révocation, l'expiration et la
+consommation des preuves sont contrôlées directement lors de leur utilisation.
+Une déconnexion ou une rotation confirme la révocation de l'ancienne session,
+y compris lorsque la maintenance supprime la ligne après le contrôle CSRF.
+
+`auth/maintenance.py` nettoie quatre catégories avec des transactions séparées.
+
+- Les sessions dont la date de révocation est atteinte.
+- Les sessions dont l'échéance absolue est atteinte.
+- Les jetons de vérification ou de récupération dont l'échéance est atteinte.
+- Les demandes de changement d'email dont l'échéance est atteinte.
+
+`AUTH_CLEANUP_ENABLED=true` active cette tâche au démarrage, même en démo et
+avec le transport email désactivé. Elle retire au maximum
+`AUTH_CLEANUP_BATCH_SIZE=1000` lignes par catégorie et attend
+`AUTH_CLEANUP_INTERVAL_SECONDS=60` secondes avant le passage suivant. Les limites
+de réglage sont de 1 à 10 000 lignes et de 1 à 3 600 secondes. Les tâches de
+nettoyage des accès et des quotas disposent chacune de leur propre cadence.
+Ces limites s'appliquent à chaque processus API.
+Une panne est journalisée sans donnée privée et le nettoyage reprend au passage suivant.
+
+Les sélections utilisent les index d'expiration existants et l'index partiel des
+sessions révoquées ajouté par `0019_auth_cleanup_index`. Sur PostgreSQL, le
+verrou `FOR UPDATE SKIP LOCKED` écarte les lignes déjà occupées par une autre
+transaction. La suppression vérifie de nouveau le critère du lot avant le commit.
+Les tests exercent les limites, les refus d'accès avant purge, une révocation
+concurrente et les verrous PostgreSQL. La configuration des tests désactive les
+purges automatiques pour piloter ces scénarios avec des horloges fixes.
+
 ## Lectures privées et coût SQL
 
 L'identification lit le compte et sa session dans une même jointure. Le renouvellement

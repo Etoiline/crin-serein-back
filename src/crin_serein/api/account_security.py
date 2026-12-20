@@ -16,7 +16,7 @@ que le navigateur ne conserve pas une identité devenue obsolète.
 from datetime import timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Request, Response
-from sqlalchemy import delete, select, update
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
 from crin_serein.api.auth_responses import AUTH_RESPONSES
@@ -173,7 +173,7 @@ def request_email_change(
         get_rate_limit_engine(request), "email-change:target", payload.email, 3, 3600, now
     )
     available = database.scalar(select(User.id).where(User.email == payload.email)) is None
-    database.execute(delete(EmailChangeRequest).where(EmailChangeRequest.expires_at <= now))
+    # Remplacer seulement les demandes encore actives du compte ; les anciennes sont purgées à part.
     database.execute(
         update(EmailChangeRequest)
         .execution_options(synchronize_session="fetch")
@@ -181,6 +181,7 @@ def request_email_change(
             EmailChangeRequest.user_id == user.id,
             EmailChangeRequest.completed_at.is_(None),
             EmailChangeRequest.cancelled_at.is_(None),
+            EmailChangeRequest.expires_at > now,
         )
         .values(cancelled_at=now)
     )

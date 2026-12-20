@@ -5,9 +5,10 @@ des sessions. Les compteurs de quota ont leur propre transaction.
 """
 
 from datetime import datetime, timedelta
+from uuid import UUID
 
 from fastapi import HTTPException, Request, Response
-from sqlalchemy import Engine, case, delete, select, update
+from sqlalchemy import Engine, case, select, update
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
@@ -109,6 +110,19 @@ def find_session(database: Session, raw_token: str | None, now: datetime) -> Aut
     return current
 
 
+def revoke_session(database: Session, session_id: UUID, now: datetime) -> None:
+    """Rendre la révocation idempotente face à une purge concurrente.
+
+    Le parcours appelant confirme la transaction.
+    """
+    database.execute(
+        update(AuthSession)
+        .execution_options(synchronize_session="fetch")
+        .where(AuthSession.id == session_id, AuthSession.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+
+
 def create_session(
     database: Session,
     settings: Settings,
@@ -130,14 +144,8 @@ def create_session(
     pour qu'un changement de coordonnées n'allonge pas la connexion existante.
     """
     if previous is not None:
-        previous.revoked_at = now
-    # Le mode « fetch » synchronise les objets ORM avec les lignes supprimées.
-    # Les dates sont comparées en SQL, y compris avec les dates SQLite sans fuseau.
-    database.execute(
-        delete(AuthSession)
-        .execution_options(synchronize_session="fetch")
-        .where((AuthSession.expires_at <= now) | (AuthSession.revoked_at.is_not(None)))
-    )
+        revoke_session(database, previous.id, now)
+    # La révocation ferme l'accès dans cette transaction ; la maintenance retire les lignes.
     if user is None:
         idle = absolute = settings.auth_anonymous_seconds
     elif remember_me:
@@ -202,16 +210,11 @@ def auth_view(user: User, current: AuthSession, database: Session) -> AuthView:
 def issue_token(database: Session, user: User, purpose: str, seconds: int, now: datetime) -> str:
     """Préparer un lien d'un usage donné et retourner sa valeur destinée à l'email.
 
-    Seule l'empreinte est ajoutée en base. Les liens expirés sont purgés, mais un
-    renvoi laisse fonctionner les liens précédents encore valables : un tiers ne
+    Seule l'empreinte est ajoutée en base. La maintenance purge les liens expirés.
+    Un renvoi laisse fonctionner les liens précédents encore valables : un tiers ne
     peut pas les invalider à répétition par une simple demande publique. Le succès
     du parcours invalidera ensuite tous les liens restants du compte.
     """
-    database.execute(
-        delete(AccountToken)
-        .execution_options(synchronize_session="fetch")
-        .where(AccountToken.expires_at <= now)
-    )
     raw = new_token()
     database.add(
         AccountToken(
@@ -243,7 +246,8 @@ def consume_token(database: Session, raw: str, purpose: str, now: datetime) -> U
     failure = auth_error(
         400, "invalid_token", "Ce lien est invalide ou a expiré. Demandez un nouveau lien."
     )
-    if token is None:
+    # Épargner le verrou du compte pour une preuve déjà inutilisable en attente de purge.
+    if token is None or token.used_at is not None or as_utc(token.expires_at) <= now:
         raise failure
     # Toujours verrouiller le compte avant de consommer le lien, comme les autres
     # transitions de compte : ce même ordre évite des interblocages entre parcours.

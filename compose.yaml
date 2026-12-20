@@ -124,6 +124,10 @@ services:
       RATE_LIMIT_CLEANUP_ENABLED: ${RATE_LIMIT_CLEANUP_ENABLED:-true}
       RATE_LIMIT_CLEANUP_INTERVAL_SECONDS: ${RATE_LIMIT_CLEANUP_INTERVAL_SECONDS:-60}
       RATE_LIMIT_CLEANUP_BATCH_SIZE: ${RATE_LIMIT_CLEANUP_BATCH_SIZE:-1000}
+      # La purge des sessions et liens a sa propre cadence et une limite par catégorie.
+      AUTH_CLEANUP_ENABLED: ${AUTH_CLEANUP_ENABLED:-true}
+      AUTH_CLEANUP_INTERVAL_SECONDS: ${AUTH_CLEANUP_INTERVAL_SECONDS:-60}
+      AUTH_CLEANUP_BATCH_SIZE: ${AUTH_CLEANUP_BATCH_SIZE:-1000}
       # La préparation et l'envoi partagent une place ; aucun fichier n'est publié.
       DATA_EXPORT_MAX_BYTES: ${DATA_EXPORT_MAX_BYTES:-67108864}
       DATA_EXPORT_MAX_ROWS: ${DATA_EXPORT_MAX_ROWS:-100000}
@@ -192,6 +196,9 @@ services:
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_migration_password
       POSTGRES_SSLROOTCERT: /run/secrets/postgres_ca
       POSTGRES_SECURITY_TESTS: "1"
+      # Les scénarios SQL déclenchent eux-mêmes les purges avec leur horloge fictive.
+      RATE_LIMIT_CLEANUP_ENABLED: "false"
+      AUTH_CLEANUP_ENABLED: "false"
     secrets:
       - postgres_migration_password
       - postgres_app_password

@@ -7,7 +7,17 @@ gèrent leurs transitions sous verrou lorsque plusieurs requêtes peuvent se cro
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Uuid
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Uuid,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from crin_serein.db.base import Base
@@ -94,6 +104,14 @@ class AuthSession(Base):
         CheckConstraint("expires_at > created_at", name="ck_auth_sessions_expiration"),
         Index("ix_auth_sessions_user_id", "user_id"),
         Index("ix_auth_sessions_expires_at", "expires_at"),
+        # Le lot de révocations se parcourt dans l'ordre des dates et des identifiants.
+        Index(
+            "ix_auth_sessions_revoked_at",
+            "revoked_at",
+            "id",
+            postgresql_where=text("revoked_at IS NOT NULL"),
+            sqlite_where=text("revoked_at IS NOT NULL"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)

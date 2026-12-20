@@ -27,6 +27,7 @@ from crin_serein.auth.services import (
     find_session,
     limit_ip,
     rate_allowed,
+    revoke_session,
 )
 from crin_serein.core.config import Settings
 from crin_serein.db.session import get_rate_limit_engine
@@ -135,7 +136,7 @@ def logout(
     response: Response, database: Session, settings: Settings, csrf_session: AuthSession
 ) -> None:
     """Confirmer la révocation de ce navigateur avant de retirer son cookie."""
-    csrf_session.revoked_at = now_utc()
+    revoke_session(database, csrf_session.id, now_utc())
     database.commit()
     response.delete_cookie(
         settings.auth_cookie_name,

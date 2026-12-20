@@ -19,9 +19,10 @@ services:
   api:
     image: ${COMPOSE_PROJECT_NAME}-development:ci
     environment:
-      # Les tests SQL pilotent eux-mêmes les compteurs expirés et les horloges ;
+      # Les tests SQL pilotent eux-mêmes les lignes expirées et les horloges ;
       # cette API de santé ne doit pas purger leurs données en parallèle.
       RATE_LIMIT_CLEANUP_ENABLED: "false"
+      AUTH_CLEANUP_ENABLED: "false"
     # Aucun port hôte ni montage de sources ne doit masquer un problème de build.
     ports: !reset []
     volumes: !reset []
@@ -43,6 +44,7 @@ services:
       # Les scénarios dédiés appellent la maintenance explicitement. Les autres
       # applications de test gardent des transactions et résultats déterministes.
       RATE_LIMIT_CLEANUP_ENABLED: "false"
+      AUTH_CLEANUP_ENABLED: "false"
     volumes: !reset []
     # Sélectionner tous les tests d'intégration marqués, y compris les ajouts futurs.
     command: ["python", "-m", "pytest", "-m", "postgres", "--strict-markers", "-q"]

@@ -80,6 +80,11 @@ class Settings(BaseSettings):
     rate_limit_cleanup_interval_seconds: int = Field(default=60, ge=1, le=3600)
     rate_limit_cleanup_batch_size: int = Field(default=1000, ge=1, le=10000)
 
+    # Un lot par catégorie de sessions ou de liens, avec leur propre cadence de nettoyage.
+    auth_cleanup_enabled: bool = True
+    auth_cleanup_interval_seconds: int = Field(default=60, ge=1, le=3600)
+    auth_cleanup_batch_size: int = Field(default=1000, ge=1, le=10000)
+
     # Volume, lignes et durée bornent la préparation sous instantané SQL. Le délai
     # d'envoi borne la conservation du fichier après le commit.
     data_export_max_bytes: int = Field(default=64 * 1024 * 1024, ge=1, le=1024 * 1024 * 1024)

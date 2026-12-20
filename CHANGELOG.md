@@ -1,5 +1,6 @@
 # Changelog
 
+- Run bounded background cleanup of revoked or expired sessions and expired links, with indexed revocations and PostgreSQL lock skipping.
 - Preserve the latest session activity during concurrent requests and return the resulting inactivity deadline.
 - Reject stale care, individual reminder, and general reminder updates using atomic revision checks.
 - Reject stale horse updates by checking the revision atomically when saving fields and photos.

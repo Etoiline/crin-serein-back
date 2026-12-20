@@ -76,6 +76,7 @@ class CareReminder(Base):
     frequency_unit: Mapped[str | None] = mapped_column(String(6))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revision: Mapped[UUID] = mapped_column(Uuid, nullable=False, default=uuid4)
 
 
 class GeneralCareReminder(Base):
@@ -104,3 +105,5 @@ class GeneralCareReminder(Base):
     frequency_unit: Mapped[str] = mapped_column(String(6), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # Les échéances héritées partagent la révision de leur règle générale.
+    revision: Mapped[UUID] = mapped_column(Uuid, nullable=False, default=uuid4)

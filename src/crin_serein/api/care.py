@@ -25,12 +25,15 @@ from crin_serein.care.schemas import (
     CareInput,
     CareListView,
     CareTypeView,
+    CareUpdateInput,
     CareView,
 )
 from crin_serein.care.services import (
     care_history_page,
     care_history_query,
+    care_revision_conflict,
     owned_care,
+    update_owned_care,
     validate_care_type,
 )
 from crin_serein.demo.limits import DemoWriter, ensure_demo_capacity
@@ -130,20 +133,23 @@ def read_care_event(
 def update_care_event(
     horse_id: UUID,
     care_id: UUID,
-    payload: CareInput,
+    payload: CareUpdateInput,
     database: Database,
     csrf: CsrfSession,
     user: DemoWriter,
 ) -> CareView:
-    """Remplacer les sept champs sans transférer le soin ni modifier sa date de création."""
-    care = owned_care(database, horse_id, care_id, user.id)
+    """Remplacer les champs du soin si la révision lue est encore courante."""
+    if owned_care(database, horse_id, care_id, user.id).revision != payload.revision:
+        raise care_revision_conflict()
     validate_care_type(database, payload.care_type_id, payload.end_date)
-    for field, value in payload.model_dump().items():
-        setattr(care, field, value)
-    care.updated_at = now_utc()
-    database.commit()
-    database.refresh(care)
-    return CareView.model_validate(care)
+    return update_owned_care(
+        database,
+        horse_id,
+        care_id,
+        user.id,
+        payload.revision,
+        payload.model_dump(exclude={"revision"}),
+    )
 
 
 @router.delete("/horses/{horse_id}/care-events/{care_id}", status_code=204)

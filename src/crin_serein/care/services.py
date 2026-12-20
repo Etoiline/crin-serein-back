@@ -6,14 +6,16 @@ jusqu'à décembre 9999 sans construire de date hors contrat.
 """
 
 from calendar import monthrange
+from collections.abc import Mapping
 from datetime import date
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, func, select, update
 from sqlalchemy.orm import Session
 
+from crin_serein.auth.security import now_utc
 from crin_serein.auth.services import auth_error
 from crin_serein.care.models import CareEvent, CareType
 from crin_serein.care.schemas import CareListView, CareView
@@ -121,3 +123,39 @@ def owned_care(database: Session, horse_id: UUID, care_id: UUID, owner_id: UUID)
             "Ce soin est introuvable ou vous n'avez pas accès à son historique.",
         )
     return care
+
+
+def care_revision_conflict() -> HTTPException:
+    """Inviter le responsable à relire le soin avant une nouvelle sauvegarde."""
+    return auth_error(
+        409,
+        "care_revision_conflict",
+        "Ce soin a été modifié depuis sa lecture. Rechargez-le avant d’enregistrer.",
+    )
+
+
+def update_owned_care(
+    database: Session,
+    horse_id: UUID,
+    care_id: UUID,
+    owner_id: UUID,
+    revision: UUID,
+    changes: Mapping[str, object],
+) -> CareView:
+    """Vérifier le responsable et la révision dans l'instruction qui enregistre le soin."""
+    owner = select(Horse.id).where(Horse.id == horse_id, Horse.owner_id == owner_id).exists()
+    saved = database.scalars(
+        update(CareEvent)
+        .where(CareEvent.id == care_id, CareEvent.horse_id == horse_id, owner)
+        .where(CareEvent.revision == revision)
+        .values(**changes, revision=uuid4(), updated_at=now_utc())
+        .returning(CareEvent)
+        .execution_options(populate_existing=True)
+    ).one_or_none()
+    if saved is None:
+        owned_care(database, horse_id, care_id, owner_id)
+        raise care_revision_conflict()
+    # Répondre avec les valeurs de cette écriture, capturées avant de libérer la ligne.
+    result = CareView.model_validate(saved)
+    database.commit()
+    return result

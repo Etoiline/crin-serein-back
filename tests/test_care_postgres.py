@@ -409,17 +409,25 @@ def test_postgres_care_api_journey(care_pg_engine: Engine) -> None:
                 assert rejected.status_code == 422
                 assert rejected.headers["Cache-Control"] == "no-store"
             priced = client.put(
-                detail, json=values | {"price": "120.30"}, headers=csrf_headers(client)
+                detail,
+                json=values | {"price": "120.30", "revision": care["revision"]},
+                headers=csrf_headers(client),
             )
             assert priced.status_code == 200 and priced.json()["price"] == "120.30"
             assert client.get(detail).json() == priced.json()
             refused = client.put(
-                detail, json=values | {"price": "120.301"}, headers=csrf_headers(client)
+                detail,
+                json=values | {"price": "120.301", "revision": priced.json()["revision"]},
+                headers=csrf_headers(client),
             )
             assert refused.status_code == 422 and refused.json()["error"]["fields"] == ["price"]
             assert client.get(detail).json() == priced.json()
             replacement = {"care_type_id": types["marechal"], "care_date": "2020-01-01"}
-            changed = client.put(detail, json=replacement, headers=csrf_headers(client))
+            changed = client.put(
+                detail,
+                json=replacement | {"revision": priced.json()["revision"]},
+                headers=csrf_headers(client),
+            )
             assert changed.status_code == 200
             updated = changed.json()
             assert updated["id"] == care["id"] and updated["created_at"] == care["created_at"]
@@ -449,7 +457,11 @@ def test_postgres_care_api_journey(care_pg_engine: Engine) -> None:
             assert client.get(detail).status_code == 404
             assert post(client, path, replacement).status_code == 404
             assert (
-                client.put(detail, json=replacement, headers=csrf_headers(client)).status_code
+                client.put(
+                    detail,
+                    json=replacement | {"revision": updated["revision"]},
+                    headers=csrf_headers(client),
+                ).status_code
                 == 404
             )
             assert (

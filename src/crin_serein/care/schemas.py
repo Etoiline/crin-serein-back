@@ -104,6 +104,12 @@ class CareInput(BaseModel):
         return value
 
 
+class CareUpdateInput(CareInput):
+    """Associer les champs modifiés à la révision lue par le formulaire."""
+
+    revision: UUID
+
+
 class CareTypeView(BaseModel):
     """Retourner l'identifiant, le code stable et le libellé d'un type prédéfini."""
 
@@ -130,6 +136,7 @@ class CareView(BaseModel):
     price: Decimal | None = Field(description="Prix en euros, renvoyé avec deux décimales ou null.")
     created_at: datetime
     updated_at: datetime
+    revision: UUID
 
     @field_serializer("price", when_used="json")
     def serialize_price(self, value: Decimal | None) -> str | None:

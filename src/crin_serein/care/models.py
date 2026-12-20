@@ -85,3 +85,5 @@ class CareEvent(Base):
     price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # La révision change à chaque sauvegarde, indépendamment de l'horodatage.
+    revision: Mapped[UUID] = mapped_column(Uuid, nullable=False, default=uuid4)

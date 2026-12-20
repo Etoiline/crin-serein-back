@@ -67,6 +67,18 @@ class ReminderInput(BaseModel):
         return value
 
 
+class ReminderUpdateInput(ReminderInput):
+    """Identifier la révision du rappel individuel avant sa modification."""
+
+    revision: UUID
+
+
+class GeneralReminderUpdateInput(AutomaticReminderInput):
+    """Identifier la révision de la règle générale avant sa modification."""
+
+    revision: UUID
+
+
 class ReminderSchedule(BaseModel):
     """Distinguer la prochaine date, l'attente du premier soin et une limite calendaire."""
 
@@ -88,6 +100,7 @@ class ReminderView(ReminderSchedule):
     frequency_unit: FrequencyUnit | None
     created_at: datetime
     updated_at: datetime
+    revision: UUID
     source: Literal["general", "specific", "punctual"]
     general_reminder_id: UUID | None = None
 
@@ -107,6 +120,7 @@ class GeneralReminderView(AutomaticReminderInput):
     id: UUID
     created_at: datetime
     updated_at: datetime
+    revision: UUID
 
 
 class GeneralReminderResult(BaseModel):

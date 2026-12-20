@@ -1,5 +1,6 @@
 # Changelog
 
+- Reject stale care, individual reminder, and general reminder updates using atomic revision checks.
 - Reject stale horse updates by checking the revision atomically when saving fields and photos.
 - Correct and shorten backend comments on account deletion, photo exports, sessions, and quotas.
 - Bound account exports by size, row count, time, and concurrency, and stream complete archives from private temporary storage.

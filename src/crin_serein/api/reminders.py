@@ -8,6 +8,8 @@ application des règles générales et des exceptions. Créer un rappel n'ajoute
 d'intervention à l'historique des soins.
 """
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date
 from typing import Annotated
 from uuid import UUID
@@ -33,12 +35,14 @@ from crin_serein.reminders.schemas import (
     AutomaticReminderInput,
     FrequencyUnit,
     GeneralReminderResult,
+    GeneralReminderUpdateInput,
     GeneralReminderView,
     HorseReminderSchedule,
     ReminderCalendarView,
     ReminderInput,
     ReminderListView,
     ReminderSchedule,
+    ReminderUpdateInput,
     ReminderView,
 )
 from crin_serein.reminders.services import (
@@ -49,6 +53,8 @@ from crin_serein.reminders.services import (
     owned_general_reminder,
     owned_reminder,
     reminder_view,
+    update_owned_general_reminder,
+    update_owned_reminder,
 )
 
 router = APIRouter(
@@ -57,9 +63,11 @@ router = APIRouter(
 )
 
 
-def commit_reminder(database: Session) -> None:
-    """Traiter aussi deux créations concurrentes de la même règle, protégées par l'index SQL."""
+@contextmanager
+def reminder_write(database: Session) -> Iterator[None]:
+    """Traduire un doublon détecté pendant l'UPDATE ou le commit d'un réglage."""
     try:
+        yield
         database.commit()
     except IntegrityError as error:
         database.rollback()
@@ -266,43 +274,34 @@ def configure_all_reminders(
     rule = GeneralCareReminder(
         owner_id=user.id, created_at=now, updated_at=now, **payload.model_dump()
     )
-    database.add(rule)
-    commit_reminder(database)
+    with reminder_write(database):
+        database.add(rule)
+    database.refresh(rule)
     return general_result(database, rule, user.id)
 
 
 @router.put("/care-reminders/general/{reminder_id}", response_model=GeneralReminderResult)
 def update_general_reminder(
     reminder_id: UUID,
-    payload: AutomaticReminderInput,
+    payload: GeneralReminderUpdateInput,
     database: Database,
     csrf: CsrfSession,
     user: DemoWriter,
 ) -> GeneralReminderResult:
-    """Modifier explicitement la durée d'une règle autorisée sans en créer une autre."""
-    database.scalar(select(User.id).where(User.id == user.id).with_for_update())
-    rule = owned_general_reminder(database, reminder_id, user.id)
-    if payload.care_type_id != rule.care_type_id:
-        raise HTTPException(
-            422,
-            detail={
-                "code": "validation_error",
-                "message": "Le type de soin de ce rappel général ne peut pas être modifié.",
-                "fields": ["care_type_id"],
-            },
-        )
-    rule.frequency_interval = payload.frequency_interval
-    rule.frequency_unit = payload.frequency_unit
-    rule.updated_at = now_utc()
-    commit_reminder(database)
-    return general_result(database, rule, user.id)
+    """Modifier la fréquence de la règle générale à la révision attendue."""
+    owner_id = user.id
+    # Garder le même ordre de verrouillage que la création d'une règle générale.
+    database.scalar(select(User.id).where(User.id == owner_id).with_for_update())
+    with reminder_write(database):
+        rule = update_owned_general_reminder(database, reminder_id, owner_id, payload)
+        result = general_result(database, rule, owner_id)
+    return result
 
 
 def general_result(
     database: Session, rule: GeneralCareReminder, owner_id: UUID
 ) -> GeneralReminderResult:
-    """Restituer le réglage confirmé et les échéances effectives sans toucher aux exceptions."""
-    database.refresh(rule)
+    """Construire la réponse avec la fréquence courante et les échéances effectives."""
     return GeneralReminderResult(
         rule=GeneralReminderView.model_validate(rule),
         reminders=[
@@ -353,14 +352,14 @@ def create_reminder(
         )
         if locked_horse is None:
             owned_horse(database, horse_id, user.id)
+        check_automatic_conflict(database, horse_id, payload.care_type_id)
     now = now_utc()
     reminder = CareReminder(
         horse_id=horse_id, created_at=now, updated_at=now, **payload.model_dump()
     )
-    check_automatic_conflict(database, reminder)
     ensure_demo_capacity(database, settings, user.id, "reminders")
-    database.add(reminder)
-    commit_reminder(database)
+    with reminder_write(database):
+        database.add(reminder)
     database.refresh(reminder)
     response.headers["Location"] = f"/horses/{horse_id}/care-reminders/{reminder.id}"
     return individual_view(database, reminder, user.id)
@@ -379,21 +378,18 @@ def read_reminder(
 def update_reminder(
     horse_id: UUID,
     reminder_id: UUID,
-    payload: ReminderInput,
+    payload: ReminderUpdateInput,
     database: Database,
     csrf: CsrfSession,
     user: DemoWriter,
 ) -> ReminderView:
-    """Modifier le mode, le type et la fréquence en gardant l'identité et le cheval du rappel."""
-    reminder = owned_reminder(database, horse_id, reminder_id, user.id)
-    validate_care_type(database, payload.care_type_id)
-    for field, value in payload.model_dump().items():
-        setattr(reminder, field, value)
-    reminder.updated_at = now_utc()
-    check_automatic_conflict(database, reminder)
-    commit_reminder(database)
-    database.refresh(reminder)
-    return individual_view(database, reminder, user.id)
+    """Modifier le rappel individuel si sa révision correspond encore."""
+    owner_id = user.id
+    with reminder_write(database):
+        reminder = update_owned_reminder(database, horse_id, reminder_id, owner_id, payload)
+        # La réponse reflète les champs de cette sauvegarde avant de libérer la ligne.
+        result = individual_view(database, reminder, owner_id)
+    return result
 
 
 @router.delete("/horses/{horse_id}/care-reminders/{reminder_id}", status_code=204)

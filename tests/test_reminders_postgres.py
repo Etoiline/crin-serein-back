@@ -10,14 +10,17 @@ les validations Pydantic suffisent à protéger le stockage.
 
 import os
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
+from threading import Barrier
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, delete, select
+from httpx2 import Response
+from sqlalchemy import Engine, delete, event, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -92,6 +95,104 @@ def test_reminder_pages_and_calendar_postgres(reminder_pg_engine: Engine) -> Non
             database.execute(delete(Horse).where(Horse.owner_id == owner_id))
             database.execute(delete(User).where(User.id == owner_id))
             database.commit()
+
+
+@pytest.mark.parametrize("table", ["care_events", "care_reminders", "general_care_reminders"])
+def test_postgres_concurrent_care_and_reminder_updates(
+    reminder_pg_engine: Engine, table: str
+) -> None:
+    """Deux écritures parties de la même révision ne peuvent pas réussir ensemble."""
+    label = uuid4().hex
+    email = f"care-and-reminder-race-{label}@example.com"
+    settings = Settings(_env_file=None)
+    mailbox = Mailbox()
+    app = create_app(settings, reminder_pg_engine, mailbox)
+    together = Barrier(2)
+    headers = {"Origin": settings.public_web_url}
+    general = table == "general_care_reminders"
+
+    def align_updates(_connection: object, _cursor: object, sql: str, *_args: object) -> None:
+        # Pour les lignes sans verrou préalable, laisser les deux requêtes finir la lecture.
+        if not general and sql.startswith(f"UPDATE {table} SET "):
+            together.wait(timeout=10)
+
+    with (
+        TestClient(app, client=(f"{label}-a", 50000), headers=headers) as first,
+        TestClient(app, client=(f"{label}-b", 50001), headers=headers) as second,
+    ):
+        event.listen(reminder_pg_engine, "before_cursor_execute", align_updates)
+        try:
+            register_verified(first, mailbox, email)
+            assert login(first, email).status_code == 200
+            assert login(second, email).status_code == 200
+            horse_id = post(first, "/horses", {"name": "Serein"}).json()["id"]
+            type_id = next(
+                item["id"] for item in first.get("/care-types").json() if item["code"] == "vaccin"
+            )
+            payload: dict[str, str | int]
+            values: tuple[str | int, str | int]
+            if table == "care_events":
+                path = f"/horses/{horse_id}/care-events"
+                payload = {"care_type_id": type_id, "care_date": "2024-01-01"}
+                field, values = "notes", ("Première note", "Autre note")
+            elif general:
+                path = "/care-reminders/automatic"
+                payload = {
+                    "care_type_id": type_id,
+                    "frequency_interval": 1,
+                    "frequency_unit": "years",
+                }
+                field, values = "frequency_interval", (2, 3)
+            else:
+                path = f"/horses/{horse_id}/care-reminders"
+                payload = {"care_type_id": type_id, "due_date": "2028-01-01"}
+                field, values = "due_date", ("2028-02-01", "2028-03-01")
+            created = post(first, path, payload)
+            assert created.status_code == (200 if general else 201)
+            initial = created.json()["rule"] if general else created.json()
+            detail = (
+                f"/care-reminders/general/{initial['id']}"
+                if general
+                else created.headers["Location"]
+            )
+
+            def save(client: TestClient, value: str | int) -> Response:
+                # La règle générale verrouille le compte avant sa lecture.
+                if general:
+                    together.wait(timeout=10)
+                return client.put(
+                    detail,
+                    json=payload | {"revision": initial["revision"], field: value},
+                    headers=csrf_headers(client),
+                )
+
+            with ThreadPoolExecutor(max_workers=2) as workers:
+                jobs = [
+                    workers.submit(save, first, values[0]),
+                    workers.submit(save, second, values[1]),
+                ]
+                attempts = [job.result(timeout=15) for job in jobs]
+
+            assert sorted(result.status_code for result in attempts) == [200, 409]
+            accepted = next(result.json() for result in attempts if result.status_code == 200)
+            refused = next(result.json() for result in attempts if result.status_code == 409)
+            code = (
+                "care_revision_conflict" if table == "care_events" else "reminder_revision_conflict"
+            )
+            assert refused["error"]["code"] == code
+            current = accepted["rule"] if general else accepted
+            assert current["revision"] != initial["revision"] and current[field] in values
+            if general:
+                assert first.get("/care-reminders/general").json() == [current]
+                assert first.get("/care-reminders").json()["items"] == accepted["reminders"]
+            else:
+                assert first.get(detail).json() == current
+        finally:
+            event.remove(reminder_pg_engine, "before_cursor_execute", align_updates)
+            with Session(reminder_pg_engine) as database, database.begin():
+                owners = select(User.id).where(User.email == email)
+                database.execute(delete(Horse).where(Horse.owner_id.in_(owners)))
+                database.execute(delete(User).where(User.email == email))
 
 
 def test_reminder_persistence_constraints_and_cascade(reminder_pg_engine: Engine) -> None:
@@ -222,7 +323,12 @@ def test_automatic_reminder_http_with_postgres(reminder_pg_engine: Engine) -> No
             assert post(client, path, payload).status_code == 409
             updated = client.put(
                 response.headers["Location"],
-                json={**payload, "frequency_interval": 6, "frequency_unit": "months"},
+                json={
+                    **payload,
+                    "frequency_interval": 6,
+                    "frequency_unit": "months",
+                    "revision": response.json()["revision"],
+                },
                 headers=csrf_headers(client),
             )
             assert updated.status_code == 200 and updated.json()["due_date"] == "2024-08-29"
@@ -251,7 +357,11 @@ def test_automatic_reminder_http_with_postgres(reminder_pg_engine: Engine) -> No
             assert client.get("/care-reminders/general").json() == [bulk.json()["rule"]]
             changed = client.put(
                 f"/care-reminders/general/{bulk.json()['rule']['id']}",
-                json={**settings_all, "frequency_interval": 2},
+                json={
+                    **settings_all,
+                    "frequency_interval": 2,
+                    "revision": bulk.json()["rule"]["revision"],
+                },
                 headers=csrf_headers(client),
             )
             assert changed.status_code == 200

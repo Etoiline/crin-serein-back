@@ -118,11 +118,14 @@ def test_complete_care_journey(
     assert care_client.get(detail).json() == care
     assert care_client.get(path).json()["items"] == [care]
     changed = put_care(
-        care_client, detail, care_input(care_types, care_type_id=care_types["marechal"])
+        care_client,
+        detail,
+        care_input(care_types, care_type_id=care_types["marechal"], revision=care["revision"]),
     )
     assert changed.status_code == 200
     updated = changed.json()
     assert updated["id"] == care["id"] and updated["created_at"] == care["created_at"]
+    assert updated["revision"] != care["revision"]
     assert updated["updated_at"] >= care["updated_at"]
     assert (
         updated["end_date"]
@@ -684,14 +687,20 @@ def test_price_remains_exact_in_create_read_and_update(
         assert saved.price == (Decimal(expected) if expected is not None else None)
 
     # Une modification trop précise doit être refusée avant l'arrondi SQL.
-    rejected = put_care(care_client, detail, care_input(care_types, price="85.501"))
+    rejected = put_care(
+        care_client, detail, care_input(care_types, price="85.501", revision=care["revision"])
+    )
     assert rejected.status_code == 422
     assert rejected.json()["error"]["fields"] == ["price"]
     assert care_client.get(detail).json() == care
-    changed = put_care(care_client, detail, care_input(care_types, price="120.30"))
+    changed = put_care(
+        care_client, detail, care_input(care_types, price="120.30", revision=care["revision"])
+    )
     assert changed.status_code == 200 and changed.json()["price"] == "120.30"
     assert care_client.get(detail).json() == changed.json()
-    cleared = put_care(care_client, detail, care_input(care_types, price=None))
+    cleared = put_care(
+        care_client, detail, care_input(care_types, price=None, revision=changed.json()["revision"])
+    )
     assert cleared.status_code == 200 and cleared.json()["price"] is None
 
 
@@ -768,9 +777,41 @@ def test_required_fields_and_cure_only_end_date(
     care = post(care_client, path, care_input(care_types, end_date="2020-01-02")).json()
     detail = f"{path}/{care['id']}"
     wrong = care_input(care_types, care_type_id=care_types["marechal"], end_date="2020-01-02")
-    for response in (post(care_client, path, wrong), put_care(care_client, detail, wrong)):
+    for response in (
+        post(care_client, path, wrong),
+        put_care(care_client, detail, wrong | {"revision": care["revision"]}),
+    ):
         assert response.status_code == 422 and response.json()["error"]["fields"] == ["end_date"]
     assert care_client.get(detail).json() == care
+
+
+def test_stale_care_update_preserves_the_saved_change(
+    care_client: TestClient, horse_id: str, care_types: dict[str, str]
+) -> None:
+    """Exiger une révision et refuser le brouillon ouvert avant une autre sauvegarde."""
+    path = f"/horses/{horse_id}/care-events"
+    initial = post(care_client, path, care_input(care_types)).json()
+    detail = f"{path}/{initial['id']}"
+    draft = care_input(care_types, notes="Mon brouillon")
+    for payload in (draft, draft | {"revision": "invalide"}):
+        invalid = put_care(care_client, detail, payload)
+        assert invalid.status_code == 422 and invalid.json()["error"]["fields"] == ["revision"]
+
+    first = put_care(
+        care_client, detail, care_input(care_types, price="85.50", revision=initial["revision"])
+    )
+    assert first.status_code == 200
+    current = first.json()
+    assert current["revision"] != initial["revision"]
+    stale = put_care(care_client, detail, draft | {"revision": initial["revision"]})
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "care_revision_conflict"
+    assert care_client.get(detail).json() == current
+
+    latest = put_care(
+        care_client, detail, draft | {"revision": current["revision"], "price": current["price"]}
+    )
+    assert latest.status_code == 200 and latest.json()["notes"] == "Mon brouillon"
+    assert latest.json()["price"] == "85.50" and latest.json()["revision"] != current["revision"]
 
 
 def test_wrong_horse_and_foreign_account_cannot_access_care(
@@ -787,9 +828,10 @@ def test_wrong_horse_and_foreign_account_cannot_access_care(
     missing = care_client.get(f"{path}/{uuid4()}")
     other_horse = post(care_client, "/horses", {"name": "Autre"}).json()["id"]
     wrong_detail = f"/horses/{other_horse}/care-events/{care['id']}"
+    payload = care_input(care_types, revision=care["revision"])
     for response in (
         care_client.get(wrong_detail),
-        put_care(care_client, wrong_detail, care_input(care_types)),
+        put_care(care_client, wrong_detail, payload),
         delete_care(care_client, wrong_detail),
     ):
         assert response.status_code == 404 and response.json() == missing.json()
@@ -801,7 +843,7 @@ def test_wrong_horse_and_foreign_account_cannot_access_care(
             assert response.status_code == 404 and response.json() == missing_horse.json()
         for response in (
             other.get(detail),
-            put_care(other, detail, care_input(care_types)),
+            put_care(other, detail, payload),
             delete_care(other, detail),
         ):
             assert response.status_code == 404 and response.json() == missing.json()
@@ -818,12 +860,15 @@ def test_mutations_require_csrf_origin_and_json(
     care = post(care_client, path, care_input(care_types)).json()
     detail = f"{path}/{care['id']}"
     for method, target in (("POST", path), ("PUT", detail), ("DELETE", detail)):
-        assert care_client.request(method, target, json=care_input(care_types)).status_code == 403
+        payload = care_input(care_types)
+        if method == "PUT":
+            payload["revision"] = care["revision"]
+        assert care_client.request(method, target, json=payload).status_code == 403
         assert (
             care_client.request(
                 method,
                 target,
-                json=care_input(care_types),
+                json=payload,
                 headers={**csrf_headers(care_client), "Origin": "https://autre.example.com"},
             ).status_code
             == 403
@@ -849,10 +894,11 @@ def test_absent_expired_and_revoked_sessions_are_rejected(
     """Protéger le catalogue et les cinq opérations, y compris après une expiration."""
     path = f"/horses/{uuid4()}/care-events"
     detail = f"{path}/{uuid4()}"
+    payload = care_input(care_types, revision=str(uuid4()))
     for target in ("/care-types", "/care-events", path, detail):
         assert auth_client.get(target).status_code == 401
     assert post(auth_client, path, care_input(care_types)).status_code == 401
-    assert put_care(auth_client, detail, care_input(care_types)).status_code == 401
+    assert put_care(auth_client, detail, payload).status_code == 401
     assert delete_care(auth_client, detail).status_code == 401
     register_verified(auth_client, mailbox)
     assert login(auth_client).status_code == 200
@@ -864,7 +910,7 @@ def test_absent_expired_and_revoked_sessions_are_rejected(
     for target in ("/care-types", "/care-events", path, detail):
         assert auth_client.get(target).status_code == 401
     assert post(auth_client, path, care_input(care_types)).status_code == 401
-    assert put_care(auth_client, detail, care_input(care_types)).status_code == 401
+    assert put_care(auth_client, detail, payload).status_code == 401
     assert delete_care(auth_client, detail).status_code == 401
     assert login(auth_client).status_code == 200
     assert post(auth_client, "/auth/logout", {}).status_code == 204
@@ -890,7 +936,7 @@ def test_failed_commit_keeps_previous_care(
         """Refuser seulement une transaction qui tente de changer un soin."""
         if any(
             isinstance(item, CareEvent)
-            for item in (*database.new, *database.dirty, *database.deleted)
+            for item in (*database.new, *database.identity_map.values(), *database.deleted)
         ):
             raise SQLAlchemyError("détail SQL privé à ne pas exposer")
         commit(database)
@@ -899,7 +945,11 @@ def test_failed_commit_keeps_previous_care(
     if operation == "create":
         response = post(care_client, path, care_input(care_types))
     elif operation == "update":
-        response = put_care(care_client, detail, care_input(care_types, notes="Changement refusé"))
+        response = put_care(
+            care_client,
+            detail,
+            care_input(care_types, notes="Changement refusé", revision=care["revision"]),
+        )
     else:
         response = delete_care(care_client, detail)
     assert response.status_code == 503

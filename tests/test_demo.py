@@ -118,7 +118,7 @@ def test_demo_can_edit_carnet_and_logout(demo_client: TestClient) -> None:
     care_url = f"{care_path}/{care.json()['id']}"
     updated_care = demo_client.put(
         care_url,
-        json={**care_payload, "notes": "Soin fictif modifié"},
+        json={**care_payload, "notes": "Soin fictif modifié", "revision": care.json()["revision"]},
         headers=csrf_headers(demo_client),
     )
     assert updated_care.status_code == 200
@@ -132,7 +132,11 @@ def test_demo_can_edit_carnet_and_logout(demo_client: TestClient) -> None:
     updated_date = (now_utc().date() + timedelta(days=14)).isoformat()
     updated_reminder = demo_client.put(
         reminder_url,
-        json={**reminder_payload, "due_date": updated_date},
+        json={
+            **reminder_payload,
+            "due_date": updated_date,
+            "revision": reminder.json()["revision"],
+        },
         headers=csrf_headers(demo_client),
     )
     assert updated_reminder.status_code == 200
@@ -300,7 +304,9 @@ def test_demo_care_quota_keeps_updates_and_deletions_available(
     item = f"{path}/{created.json()['id']}"
     assert (
         demo_client.put(
-            item, json={**payload, "notes": "Correction"}, headers=csrf_headers(demo_client)
+            item,
+            json={**payload, "notes": "Correction", "revision": created.json()["revision"]},
+            headers=csrf_headers(demo_client),
         ).status_code
         == 200
     )
@@ -335,7 +341,11 @@ def test_demo_reminder_quota_combines_individual_and_general_rules(
     assert (
         demo_client.put(
             shared_path,
-            json={**general, "frequency_interval": 2},
+            json={
+                **general,
+                "frequency_interval": 2,
+                "revision": shared.json()["rule"]["revision"],
+            },
             headers=csrf_headers(demo_client),
         ).status_code
         == 200

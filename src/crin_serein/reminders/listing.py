@@ -98,6 +98,7 @@ def effective_reminder_rows(
             CareReminder.frequency_unit,
             CareReminder.created_at,
             CareReminder.updated_at,
+            CareReminder.revision,
             case((CareReminder.automatic, latest.c.last_care_date), else_=None).label(
                 "last_care_date"
             ),
@@ -134,6 +135,7 @@ def effective_reminder_rows(
             GeneralCareReminder.frequency_unit,
             GeneralCareReminder.created_at,
             GeneralCareReminder.updated_at,
+            GeneralCareReminder.revision,
             latest.c.last_care_date,
             GeneralCareReminder.id.label("general_reminder_id"),
             literal("general").label("source"),

@@ -116,8 +116,10 @@ async def public_validation_error(request: Request, error: RequestValidationErro
                 "offset",
                 "limit",
             }
-            if request.method == "PUT":
-                allowed.add("revision")
+        if request.method == "PUT" and (
+            care_request or reminder_request or request.url.path.startswith("/horses")
+        ):
+            allowed.add("revision")
         fields = sorted(
             {
                 str(item["loc"][-1])

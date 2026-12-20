@@ -12,16 +12,25 @@ dépassement de l'année maximale est signalé séparément d'une attente normal
 from calendar import monthrange
 from datetime import date, timedelta
 from typing import cast
-from uuid import UUID, uuid5
+from uuid import UUID, uuid4, uuid5
 
-from sqlalchemy import and_, func, select
+from fastapi import HTTPException
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.orm import Session
 
+from crin_serein.auth.security import now_utc
 from crin_serein.auth.services import auth_error
 from crin_serein.care.models import CareEvent
+from crin_serein.care.services import validate_care_type
 from crin_serein.horses.models import Horse
 from crin_serein.reminders.models import CareReminder, GeneralCareReminder
-from crin_serein.reminders.schemas import FrequencyUnit, ReminderSchedule, ReminderView
+from crin_serein.reminders.schemas import (
+    FrequencyUnit,
+    GeneralReminderUpdateInput,
+    ReminderSchedule,
+    ReminderUpdateInput,
+    ReminderView,
+)
 
 
 def next_care_date(last_date: date, interval: int, unit: FrequencyUnit) -> date:
@@ -82,6 +91,7 @@ def reminder_view(
         frequency_unit=cast(FrequencyUnit | None, reminder.frequency_unit),
         created_at=reminder.created_at,
         updated_at=reminder.updated_at,
+        revision=reminder.revision,
         source="specific" if reminder.automatic else "punctual",
         general_reminder_id=general_id if reminder.automatic else None,
         **schedule.model_dump(),
@@ -101,6 +111,7 @@ def inherited_view(
         frequency_unit=cast(FrequencyUnit, rule.frequency_unit),
         created_at=rule.created_at,
         updated_at=rule.updated_at,
+        revision=rule.revision,
         source="general",
         general_reminder_id=rule.id,
         **automatic_schedule(
@@ -204,23 +215,93 @@ def owned_reminder(
     return reminder
 
 
-def check_automatic_conflict(database: Session, reminder: CareReminder) -> None:
+def check_automatic_conflict(
+    database: Session, horse_id: UUID, care_type_id: UUID, reminder_id: UUID | None = None
+) -> None:
     """Guider la modification d'une règle existante plutôt que créer deux rappels concurrents."""
-    if not reminder.automatic:
-        return
-    with database.no_autoflush:
-        conflict = database.scalar(
-            select(CareReminder.id).where(
-                CareReminder.horse_id == reminder.horse_id,
-                CareReminder.care_type_id == reminder.care_type_id,
-                CareReminder.automatic.is_(True),
-                CareReminder.id != reminder.id if reminder.id is not None else True,
-            )
-        )
-    if conflict is not None:
+    query = select(CareReminder.id).where(
+        CareReminder.horse_id == horse_id,
+        CareReminder.care_type_id == care_type_id,
+        CareReminder.automatic.is_(True),
+    )
+    if reminder_id is not None:
+        query = query.where(CareReminder.id != reminder_id)
+    if database.scalar(query) is not None:
         raise auth_error(
             409,
             "reminder_already_configured",
             "Un rappel automatique existe déjà pour ce cheval et ce type de soin. "
             "Ouvrez-le dans la liste des rappels pour le modifier.",
         )
+
+
+def reminder_revision_conflict() -> HTTPException:
+    """Inviter le responsable à relire le réglage avant d'écrire de nouveau."""
+    return auth_error(
+        409,
+        "reminder_revision_conflict",
+        "Ce rappel a été modifié depuis sa lecture. Rechargez-le avant d’enregistrer.",
+    )
+
+
+def update_owned_reminder(
+    database: Session,
+    horse_id: UUID,
+    reminder_id: UUID,
+    owner_id: UUID,
+    payload: ReminderUpdateInput,
+) -> CareReminder:
+    """Confirmer une modification individuelle liée au cheval et à la révision lue."""
+    if owned_reminder(database, horse_id, reminder_id, owner_id).revision != payload.revision:
+        raise reminder_revision_conflict()
+    validate_care_type(database, payload.care_type_id)
+    if payload.automatic:
+        check_automatic_conflict(database, horse_id, payload.care_type_id, reminder_id)
+    owner = select(Horse.id).where(Horse.id == horse_id, Horse.owner_id == owner_id).exists()
+    saved = database.scalars(
+        update(CareReminder)
+        .where(CareReminder.id == reminder_id, CareReminder.horse_id == horse_id, owner)
+        .where(CareReminder.revision == payload.revision)
+        .values(**payload.model_dump(exclude={"revision"}), revision=uuid4(), updated_at=now_utc())
+        .returning(CareReminder)
+        .execution_options(populate_existing=True)
+    ).one_or_none()
+    if saved is None:
+        owned_reminder(database, horse_id, reminder_id, owner_id)
+        raise reminder_revision_conflict()
+    return saved
+
+
+def update_owned_general_reminder(
+    database: Session, reminder_id: UUID, owner_id: UUID, payload: GeneralReminderUpdateInput
+) -> GeneralCareReminder:
+    """Remplacer la fréquence d'une règle générale à la révision attendue."""
+    rule = owned_general_reminder(database, reminder_id, owner_id)
+    if rule.revision != payload.revision:
+        raise reminder_revision_conflict()
+    if payload.care_type_id != rule.care_type_id:
+        raise HTTPException(
+            422,
+            detail={
+                "code": "validation_error",
+                "message": "Le type de soin de ce rappel général ne peut pas être modifié.",
+                "fields": ["care_type_id"],
+            },
+        )
+    saved = database.scalars(
+        update(GeneralCareReminder)
+        .where(GeneralCareReminder.id == reminder_id, GeneralCareReminder.owner_id == owner_id)
+        .where(GeneralCareReminder.revision == payload.revision)
+        .values(
+            frequency_interval=payload.frequency_interval,
+            frequency_unit=payload.frequency_unit,
+            revision=uuid4(),
+            updated_at=now_utc(),
+        )
+        .returning(GeneralCareReminder)
+        .execution_options(populate_existing=True)
+    ).one_or_none()
+    if saved is None:
+        owned_general_reminder(database, reminder_id, owner_id)
+        raise reminder_revision_conflict()
+    return saved

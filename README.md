@@ -121,6 +121,9 @@ la fin au type Cure et refusent une date future de soin. PUT efface les champs
 facultatifs omis ; le commit précède les confirmations. Les lectures et écritures
 contrôlent le responsable en SQL, avec sessions, origine et CSRF réutilisés.
 Le catalogue et les soins portent `Cache-Control: no-store`, erreurs comprises.
+Le soin retourné contient un UUID `revision`. `PUT` exige la révision lue lors
+de l’ouverture du formulaire et la renouvelle dans la même instruction SQL que
+les champs du soin. Une révision dépassée reçoit `409 care_revision_conflict`.
 La lecture privée `GET /care-events` regroupe les soins de tous les chevaux du
 responsable connecté. Ses paramètres facultatifs `horse_id` et `care_type_id`
 se combinent ; la jointure SQL exclut les autres comptes avant chargement.
@@ -227,6 +230,14 @@ Une seule règle automatique existe par cheval et type. Les sessions, CSRF,
 contrôles SQL et refus publics sont réutilisés. La suppression du cheval retire ses
 rappels par cascade. Ces contrats et la présentation web sont validés le 14 octobre 2026 ;
 les notifications et le parcours de réalisation depuis un rappel restent à développer.
+
+Les `PUT` des rappels individuels et des règles générales exigent aussi l’UUID
+`revision` du réglage lu. Une révision dépassée reçoit `409 reminder_revision_conflict`.
+Les échéances héritées portent la révision de leur règle générale. Un soin qui
+recalcule une échéance laisse la révision du réglage intacte.
+La migration `0018_care_reminder_revisions` initialise les soins et rappels existants.
+Appliquer la migration avant de déployer l’API et livrer la version web compatible
+dans la même mise en production.
 
 La consultation des rappels est paginée en SQL : `/care-reminders` retourne
 `{ items, total, offset, limit }`, avec 25 résultats par défaut et 100 au maximum.

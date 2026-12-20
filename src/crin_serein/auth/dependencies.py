@@ -9,7 +9,7 @@ from datetime import timedelta
 from typing import Annotated, cast
 
 from fastapi import Depends, Request
-from sqlalchemy import select, update
+from sqlalchemy import case, select, update
 from sqlalchemy.orm import Session
 
 from crin_serein.auth.models import AuthSession, User
@@ -94,23 +94,29 @@ def get_current_user(request: Request, database: Database, settings: AuthSetting
     if not is_session_valid(current, now):
         raise failure
     # Une révocation concurrente doit bloquer l'UPDATE. Les échéances sont évaluées
-    # au même instant de référence que la lecture. Seule l'activité est renouvelée.
-    touched = database.execute(
+    # au même instant de référence que la lecture. La comparaison dans l'UPDATE
+    # conserve l'activité la plus récente, même après une écriture concurrente.
+    renewed = database.scalars(
         update(AuthSession)
-        .execution_options(synchronize_session="fetch")
+        # L'ORM rafraîchit l'objet avec RETURNING, sans réévaluer les dates en Python.
+        .execution_options(synchronize_session=False, populate_existing=True)
         .where(
             AuthSession.id == current.id,
             AuthSession.revoked_at.is_(None),
             AuthSession.expires_at > now,
             AuthSession.last_seen_at > now - timedelta(seconds=current.idle_seconds),
         )
-        .values(last_seen_at=now)
-        .returning(AuthSession.id)
-    ).scalar_one_or_none()
-    if touched is None:
+        .values(
+            last_seen_at=case((AuthSession.last_seen_at < now, now), else_=AuthSession.last_seen_at)
+        )
+        .returning(AuthSession)
+    ).one_or_none()
+    if renewed is None:
         raise failure
+    # RETURNING rafraîchit l'objet partagé avec les autres dépendances : les
+    # échéances retournées par /auth/me partent de l'instant confirmé en base.
     database.commit()
-    request.state.auth_session = current
+    request.state.auth_session = renewed
     return user
 
 

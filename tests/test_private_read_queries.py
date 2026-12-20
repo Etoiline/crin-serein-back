@@ -3,7 +3,8 @@
 Les comptes et leurs accords CGU sont créés par les parcours existants. Le comptage
 commence après la connexion : il couvre authentification, activité, contrôle contractuel
 et données métier. Les événements ne conservent que les verbes SQL, jamais les paramètres.
-Les tests de révocation, de rôle et de publication restent dans leurs modules dédiés.
+Le renouvellement d'activité est aussi vérifié lorsque les écritures arrivent dans
+le désordre ou lorsqu'une révocation est confirmée entre la lecture et l'écriture.
 """
 
 from collections.abc import Iterator
@@ -103,6 +104,42 @@ def test_private_read_activity_is_persisted_without_extending_absolute_expiratio
         stored = database.scalar(select(AuthSession).where(AuthSession.user_id == owner_id))
         assert stored is not None
         assert as_utc(stored.last_seen_at) == advanced
+        assert as_utc(stored.expires_at) == absolute
+
+
+@pytest.mark.parametrize("remember", [False, True])
+def test_private_read_activity_keeps_the_latest_instant(
+    auth_client: TestClient,
+    mailbox: Mailbox,
+    database_engine: Engine,
+    settings: Settings,
+    remember: bool,
+) -> None:
+    """Une demande datée plus tôt ne raccourcit ni l'activité ni l'échéance exposée."""
+    register_verified(auth_client, mailbox)
+    initial = login(auth_client, remember=remember).json()
+    absolute = datetime.fromisoformat(initial["expires_at"])
+    idle_seconds = settings.auth_remember_idle_seconds if remember else settings.auth_idle_seconds
+    latest = now_utc() + timedelta(minutes=5)
+    deadline = min(latest + timedelta(seconds=idle_seconds), absolute)
+
+    # Exercer aussi une demande datant exactement de l'activité déjà confirmée.
+    for instant in (latest, latest, latest - timedelta(minutes=2)):
+        with (
+            patch("crin_serein.auth.dependencies.now_utc", return_value=instant),
+            sql_operations(database_engine) as operations,
+        ):
+            response = auth_client.get("/auth/me")
+        assert response.status_code == 200
+        assert datetime.fromisoformat(response.json()["idle_expires_at"]) == deadline
+        assert datetime.fromisoformat(response.json()["expires_at"]) == absolute
+        assert operations.count("UPDATE") == 1 and len(operations) <= 3
+
+    with Session(database_engine) as database:
+        stored = database.scalar(
+            select(AuthSession).where(AuthSession.user_id == UUID(initial["user"]["id"]))
+        )
+        assert stored is not None and as_utc(stored.last_seen_at) == latest
         assert as_utc(stored.expires_at) == absolute
 
 

@@ -519,8 +519,12 @@ l'API de santé de la pile CI, pour laisser ces scénarios piloter leur horloge.
 ## Lectures privées et coût SQL
 
 L'identification lit le compte et sa session dans une même jointure. Le renouvellement
-d'activité reste un `UPDATE` conditionnel suivi d'un commit avant la route : une session
-révoquée ou expirée entre la lecture et cette écriture est refusée.
+d'activité utilise un `UPDATE` conditionnel suivi d'un commit avant la route. Il contrôle
+encore la révocation et les échéances à l'instant de référence de la requête.
+La date `last_seen_at` retient atomiquement l'activité la plus récente, même si
+les requêtes d’une même session terminent dans le désordre. La clause `RETURNING`
+alimente la réponse de session avec la date effectivement enregistrée, et la
+limite absolue plafonne toujours l’échéance d’inactivité.
 
 Chaque requête possède sa session SQLAlchemy. Pour `GET` et `HEAD`, le commit d'activité
 conserve les objets déjà vérifiés afin d'éviter leur rechargement implicite ; la requête
@@ -540,7 +544,9 @@ budgets suivants, hors commandes de transaction :
 Ces nombres incluent les contrôles d'accès, l'activité et les données de la page. Ils ne
 constituent pas une mesure de latence PostgreSQL. `tests/test_private_read_queries.py`
 vérifie ces plafonds, la persistance de l'activité et une révocation confirmée depuis une
-autre connexion avant le renouvellement.
+autre connexion avant le renouvellement. Les tests PostgreSQL exercent aussi deux
+requêtes simultanées du même cookie dont les renouvellements sont confirmés
+dans l'ordre inverse de leur arrivée.
 
 ## Dépôts associés
 

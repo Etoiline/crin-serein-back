@@ -25,7 +25,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from crin_serein.api import account_security
-from crin_serein.auth import session_services
+from crin_serein.auth import dependencies, session_services
 from crin_serein.auth.maintenance import purge_expired_rate_limits
 from crin_serein.auth.models import AuthRateLimit, AuthSession, User
 from crin_serein.auth.security import hash_password, now_utc, token_digest, verify_password
@@ -115,6 +115,78 @@ def pg_engine() -> Iterator[Engine]:
         yield engine
     finally:
         engine.dispose()
+
+
+def test_concurrent_session_activity_keeps_the_latest_instant(
+    pg_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Deux lectures du même cookie peuvent confirmer leur activité dans l'ordre inverse."""
+    label = uuid4().hex
+    email = f"session-activity-{label}@example.com"
+    settings = Settings(_env_file=None)
+    mailbox = Mailbox()
+    app = create_app(settings, pg_engine, mailbox)
+    ready, resume = Event(), Event()
+
+    def pause_first_update(
+        _connection: Connection, _cursor: object, statement: str, *_args: object
+    ) -> None:
+        """Suspendre la requête ancienne après sa lecture, avant l'écriture SQL."""
+        if not ready.is_set() and statement.startswith("UPDATE auth_sessions SET last_seen_at"):
+            ready.set()
+            assert resume.wait(timeout=10)
+
+    headers = {"Origin": settings.public_web_url}
+    with (
+        TestClient(app, client=(f"{label}-a", 50000), headers=headers) as first,
+        TestClient(app, client=(f"{label}-b", 50001), headers=headers) as second,
+    ):
+        try:
+            register_verified(first, mailbox, email)
+            initial = login(first, email)
+            assert initial.status_code == 200
+            absolute = datetime.fromisoformat(initial.json()["expires_at"])
+            cookie = first.cookies[settings.auth_cookie_name]
+            # Les deux clients représentent deux requêtes issues de la même session.
+            second.cookies.set(settings.auth_cookie_name, cookie)
+            earlier = now_utc() + timedelta(minutes=1)
+            latest = earlier + timedelta(minutes=5)
+            instants = iter((earlier, latest))
+            monkeypatch.setattr(dependencies, "now_utc", lambda: next(instants))
+
+            event.listen(pg_engine, "before_cursor_execute", pause_first_update)
+            try:
+                with ThreadPoolExecutor(max_workers=1) as workers:
+                    delayed = workers.submit(first.get, "/auth/me")
+                    try:
+                        assert ready.wait(timeout=10)
+                        newer = second.get("/auth/me")
+                    finally:
+                        resume.set()
+                    older = delayed.result(timeout=15)
+            finally:
+                event.remove(pg_engine, "before_cursor_execute", pause_first_update)
+
+            idle = timedelta(seconds=settings.auth_idle_seconds)
+            deadline = min(latest + idle, absolute)
+            for response in (newer, older):
+                assert response.status_code == 200
+                assert datetime.fromisoformat(response.json()["idle_expires_at"]) == deadline
+                assert datetime.fromisoformat(response.json()["expires_at"]) == absolute
+            with Session(pg_engine) as database:
+                stored = database.scalar(
+                    select(AuthSession).where(AuthSession.token_hash == token_digest(cookie))
+                )
+                assert stored is not None and stored.last_seen_at == latest
+                assert stored.expires_at == absolute
+
+            # L'ancienne échéance est dépassée. L'activité récente maintient encore l'accès.
+            probe = earlier + idle + timedelta(seconds=1)
+            monkeypatch.setattr(dependencies, "now_utc", lambda: probe)
+            assert first.get("/auth/me").status_code == 200
+        finally:
+            with Session(pg_engine) as database, database.begin():
+                database.execute(delete(User).where(User.email == email))
 
 
 @pytest.mark.parametrize("changed", ["password", "email", "inactive"])

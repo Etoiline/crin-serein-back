@@ -1,5 +1,6 @@
 # Changelog
 
+- Verify data preservation and constraints across Alembic upgrades and downgrades on a populated database, and wait for PostgreSQL to accept TCP connections before setup.
 - Run bounded background cleanup of revoked or expired sessions and expired links, with indexed revocations and PostgreSQL lock skipping.
 - Preserve the latest session activity during concurrent requests and return the resulting inactivity deadline.
 - Reject stale care, individual reminder, and general reminder updates using atomic revision checks.

@@ -3,7 +3,8 @@
 Le script sert au workflow et à sa reproduction locale. Il copie les sources à
 relire, génère ses propres secrets, attribue un nom UUID aux ressources Docker
 et valide leur isolation avant tout démarrage ou nettoyage. Les migrations en
-aller-retour et les tests SQL ne touchent ainsi pas le volume de développement.
+aller-retour et les tests SQL, y compris sur une base peuplée, ne touchent ainsi
+pas le volume de développement.
 
 La copie de sources exclut les secrets même s'ils étaient accidentellement suivis par
 Git. L'isolation du nom de projet, des volumes et des ports est vérifiée avant les
@@ -90,17 +91,59 @@ def interrupt(_number: int, _frame: FrameType | None) -> None:
     raise KeyboardInterrupt
 
 
+def database_verification_steps(namespace: uuid.UUID) -> tuple[list[str], ...]:
+    """Ordonner les retours de schéma et les vérifications dans la seule pile CI."""
+    migrations = ["run", "--rm", "--no-deps", "migrations", "alembic"]
+    populated = [
+        "run",
+        "--rm",
+        "--no-deps",
+        "--env",
+        "CRIN_CI_POPULATED_MIGRATIONS=1",
+        "database-tests",
+        "python",
+        "-m",
+        "tests.populated_migrations",
+        str(namespace),
+    ]
+    baseline = "0016_horse_sex_length"
+    return (
+        [*migrations, "current", "--check-heads"],
+        [*migrations, "check"],
+        # Arrêter l'API temporaire avant les retours de schéma pour isoler les données.
+        ["stop", "api"],
+        # Le retour complet reste réalisé sur une base neuve avant d'insérer les témoins.
+        [*migrations, "downgrade", "0001_initialize_backend"],
+        [*migrations, "upgrade", baseline],
+        # Le rôle API peuple l'ancien schéma, puis le rôle migrations le fait évoluer.
+        [*populated, "seed"],
+        [*migrations, "upgrade", "head"],
+        [*migrations, "check"],
+        [*populated, "upgraded"],
+        # Les révisions récentes et leur index peuvent être retirés sans perdre les témoins.
+        [*migrations, "downgrade", baseline],
+        [*populated, "baseline"],
+        [*migrations, "upgrade", "head"],
+        [*migrations, "current", "--check-heads"],
+        [*migrations, "check"],
+        [*populated, "final"],
+        ["run", "--rm", "--no-deps", "database-tests"],
+    )
+
+
 def main() -> int:
     """Piloter le contrôle complet et retourner un code de succès ou d'échec.
 
     Une copie et un nom de projet neufs isolent chaque appel. Après validation,
     les images sont construites, les secrets générés et l'API attendue saine.
-    Le schéma est vérifié avant et après son aller-retour, puis les tests SQL
-    s'exécutent. Le finally retire les seules ressources du projet validé ;
+    Le schéma est vérifié à vide puis avec des données au fil des révisions
+    récentes, avant les tests SQL ordinaires. Le finally retire les seules
+    ressources du projet validé ;
     une erreur de nettoyage compte aussi comme échec de cette vérification.
     """
     source = Path(__file__).resolve().parents[1]
-    project = f"crin-serein-ci-{uuid.uuid4().hex}"
+    namespace = uuid.uuid4()
+    project = f"crin-serein-ci-{namespace.hex}"
     # Filtrer aussi les variables d'authentification et d'email empêche un fournisseur,
     # une origine HTTPS ou des durées de session de la machine de modifier les essais.
     # La copie utilise uniquement les valeurs publiques de son .env.example.
@@ -198,25 +241,7 @@ def main() -> int:
                 env=environment,
                 check=True,
             )
-            for arguments in (
-                ["run", "--rm", "--no-deps", "migrations", "alembic", "current", "--check-heads"],
-                ["run", "--rm", "--no-deps", "migrations", "alembic", "check"],
-                # Le retour supprime les tables d'authentification puis la remontée
-                # les recrée. Cette pile est neuve et n'a aucune donnée utilisateur ;
-                # le même parcours serait destructif sur le volume de travail.
-                [
-                    "run",
-                    "--rm",
-                    "--no-deps",
-                    "migrations",
-                    "alembic",
-                    "downgrade",
-                    "0001_initialize_backend",
-                ],
-                ["run", "--rm", "--no-deps", "migrations", "alembic", "upgrade", "head"],
-                ["run", "--rm", "--no-deps", "migrations", "alembic", "check"],
-                ["run", "--rm", "--no-deps", "database-tests"],
-            ):
+            for arguments in database_verification_steps(namespace):
                 subprocess.run([*command, *arguments], env=environment, check=True)
         except (subprocess.CalledProcessError, OSError, ValueError, KeyboardInterrupt) as error:
             failed = True

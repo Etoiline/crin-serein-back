@@ -433,8 +433,14 @@ Le détail des droits, des secrets et de TLS est documenté dans
 Le workflow [backend](.github/workflows/ci.yml) exécute les tests hors PostgreSQL, Ruff
 et Mypy sur chaque push et pull request, avec Python 3.13 et Poetry 2.5.1.
 Un second job construit les images Docker et teste Alembic, les permissions PostgreSQL,
-TLS et les parcours d'authentification simultanés dans une pile neuve. Le retour arrière
-de la migration est testé seulement dans cette base temporaire, jamais dans les comptes locaux.
+TLS et les parcours d'authentification simultanés dans une pile jetable. Après
+un premier démarrage et le retour à `0001_initialize_backend` sur la base vide,
+le script charge des données fictives au niveau de `0016_horse_sex_length`.
+Il teste leur migration vers `head`, leur conservation lors du retour à `0016`
+puis une nouvelle remontée. Les vérifications couvrent les valeurs historiques,
+les révisions initialisées à partir des UUID existants, les contraintes SQL et
+l'index des sessions révoquées. Ces données sont ensuite retirées avant les
+autres tests PostgreSQL.
 Les dépendances restent installées depuis `poetry.lock`.
 
 ```powershell
@@ -445,6 +451,9 @@ python scripts/verify_ci.py
 Docker doit utiliser des conteneurs Linux avec Compose 2.24.4 ou supérieur. Le script
 retire les ports et montages de sources avec [compose.ci.yaml](compose.ci.yaml), vérifie
 l'isolation avant toute création, puis nettoie les seules ressources du projet temporaire.
+Il arrête l'API temporaire avant les retours Alembic. Les témoins historiques de
+`tests/migration_fixtures.py` sont comparés aux lignes du schéma réel par
+`tests/populated_migrations.py`, avec le rôle API limité.
 Le fonctionnement détaillé et les contrôles à confirmer sur GitHub sont décrits dans
 le [guide commun](https://github.com/Etoiline/crin-serein-doc/blob/dev/guides/verifications-github-actions.md).
 

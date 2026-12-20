@@ -1,16 +1,17 @@
 """Protéger l'isolation des essais CI et l'exclusion des secrets avant toute commande Docker.
 
-Les scénarios s'arrêtent aux décisions de copie et d'isolation, sans démarrer une pile
-Docker réelle. Ils vérifient que l'outil refuse les configurations dangereuses avant
-qu'un build ou un nettoyage puisse viser des ressources de travail.
+Les scénarios contrôlent la copie, l'isolation et l'ordre des migrations sans démarrer
+une pile Docker réelle. Ils protègent les ressources de travail et la présence des
+vérifications des données peuplées à chaque étape prévue.
 """
 
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import pytest
 
-from scripts.verify_ci import check_isolation, copy_sources
+from scripts.verify_ci import check_isolation, copy_sources, database_verification_steps
 
 
 def test_copy_sources_excludes_local_secrets(
@@ -73,3 +74,39 @@ def test_check_isolation_rejects_local_resources(
         ci_model["secrets"]["password"]["file"] = str(tmp_path.parent / ".secrets/password")
     with pytest.raises(ValueError):
         check_isolation(ci_model, tmp_path, "crin-serein-ci-test")
+
+
+def test_database_checks_seed_old_schema_and_verify_each_transition() -> None:
+    """Exiger les témoins avant la montée, leur relecture et leur retrait final."""
+    namespace = UUID("00000000-0000-4000-8000-000000000123")
+    steps = database_verification_steps(namespace)
+    actions = []
+    for step in steps:
+        if "alembic" in step:
+            assert step[:5] == ["run", "--rm", "--no-deps", "migrations", "alembic"]
+            actions.append(" ".join(step[5:]))
+        elif "tests.populated_migrations" in step:
+            assert "CRIN_CI_POPULATED_MIGRATIONS=1" in step and step[-2] == str(namespace)
+            assert "database-tests" in step
+            actions.append(step[-1])
+        else:
+            actions.append(" ".join(step))
+
+    assert actions == [
+        "current --check-heads",
+        "check",
+        "stop api",
+        "downgrade 0001_initialize_backend",
+        "upgrade 0016_horse_sex_length",
+        "seed",
+        "upgrade head",
+        "check",
+        "upgraded",
+        "downgrade 0016_horse_sex_length",
+        "baseline",
+        "upgrade head",
+        "current --check-heads",
+        "check",
+        "final",
+        "run --rm --no-deps database-tests",
+    ]

@@ -29,7 +29,12 @@ services:
     networks:
       - database
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      # L'initialisation utilise un serveur provisoire sur socket seul. Attendre le serveur TCP.
+      test:
+        - CMD-SHELL
+        - >-
+          PGSSLMODE=require PGPASSWORD="$$(cat "$$POSTGRES_PASSWORD_FILE")"
+          pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
       interval: 5s
       timeout: 5s
       retries: 10

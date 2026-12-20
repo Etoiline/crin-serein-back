@@ -21,32 +21,32 @@ package-mode = false
 [tool.poetry.dependencies]
 # Garder le même Python mineur sur Windows et dans l'image Docker.
 python = ">=3.13,<3.14"
-fastapi = "==0.162.0"
-pydantic = "==2.14.1"
-pydantic-settings = "==2.16.1"
-sqlalchemy = "==2.1.6"
+fastapi = "==0.168.3"
+pydantic = "==2.14.4"
+pydantic-settings = "==2.16.4"
+sqlalchemy = "==2.1.10"
 alembic = "==1.20.1"
-psycopg = { version = "==3.3.6", extras = ["binary"] }
-uvicorn = { version = "==0.54.0", extras = ["standard"] }
+psycopg = { version = "==3.3.10", extras = ["binary"] }
+uvicorn = { version = "==0.58.0", extras = ["standard"] }
 # Argon2 protège les valeurs choisies par les utilisateurs ; ses paramètres sont
 # explicites dans auth/security.py. EmailStr utilise email-validator pour la syntaxe
 # et la normalisation, sans vérifier la boîte par DNS : sa possession est prouvée
 # par le lien de confirmation. Les versions exactes sont enregistrées dans le verrou.
 argon2-cffi = "==25.1.0"
-email-validator = "==2.3.0"
+email-validator = "==2.4.0"
 # Garantir les dates françaises des emails aussi dans les images Linux sans base IANA système.
-tzdata = "==2026.5"
+tzdata = "==2026.6"
 # Décoder et réencoder les photos privées sans conserver leurs métadonnées.
 pillow = "==13.0.0"
 
 [tool.poetry.group.dev.dependencies]
 # Les outils de vérification sont séparés des dépendances nécessaires au serveur.
-pytest = "==9.1.1"
-httpx2 = "==2.16.0"
-ruff = "==0.17.2"
-mypy = "==2.4.0"
+pytest = "==9.2.0"
+httpx2 = "==2.18.1"
+ruff = "==0.17.8"
+mypy = "==2.5.0"
 # Générer uniquement les certificats de l'environnement local, sans outil système externe.
-cryptography = "==50.0.2"
+cryptography = "==51.0.1"
 
 [tool.pytest.ini_options]
 # Les tests importent le package depuis src sans nécessiter de distribution installée.

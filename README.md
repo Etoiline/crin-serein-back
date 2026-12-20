@@ -349,11 +349,12 @@ les autres demandes gardent leur délai de dix secondes.
 
 ## Entretien des dépendances
 
-Les dépendances sont mises à jour le 25 octobre 2026 : FastAPI `0.162.0`,
-Pydantic `2.14.1`, Pydantic Settings `2.16.1`, SQLAlchemy `2.1.6`, Alembic `1.20.1`,
-HTTPX2 `2.16.0` et Ruff `0.17.2`. Poetry renouvelle aussi les dépendances transitives,
-notamment Starlette et pydantic-core. Python reste en `3.13` et les versions directes
-restent exactes dans `pyproject.toml` ; `poetry.lock` reproduit la résolution complète.
+La mise à jour du 20 décembre 2026 associe FastAPI `0.168.3`, Uvicorn `0.58.0`,
+Pydantic `2.14.4`, Pydantic Settings `2.16.4`, SQLAlchemy `2.1.10` et Psycopg
+`3.3.10` sur Python `3.13`. Les contrôles utilisent Pytest `9.2.0`, HTTPX2
+`2.18.1`, Ruff `0.17.8` et Mypy `2.5.0`. Les versions directes sont fixées
+dans `pyproject.toml`. Poetry verrouille aussi les dépendances transitives
+dans `poetry.lock`.
 
 Les [notes de migration FastAPI](https://fastapi.tiangolo.com/release-notes/)
 signalent des changements de validation des paramètres et des corps JSON. Les tests

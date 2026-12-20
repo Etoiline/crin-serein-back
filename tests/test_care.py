@@ -88,7 +88,7 @@ def put_care(client: TestClient, path: str, payload: dict[str, Any]) -> Any:
 def test_complete_care_journey(
     care_client: TestClient, horse_id: str, care_types: dict[str, str], database_engine: Engine
 ) -> None:
-    """Créer, relire, remplacer et supprimer sans modifier le cheval ni le catalogue."""
+    """Créer, relire, remplacer et supprimer en conservant la fiche et le catalogue."""
     path = f"/horses/{horse_id}/care-events"
     catalog = care_client.get("/care-types")
     assert catalog.status_code == 200
@@ -152,6 +152,34 @@ def test_complete_care_journey(
     assert care_client.get(path).json()["items"] == []
     assert care_client.get(f"/horses/{horse_id}").status_code == 200
     assert care_client.get("/care-types").json() == catalog.json()
+
+
+def test_new_care_invalidates_only_its_horse_confirmation(
+    care_client: TestClient, horse_id: str, care_types: dict[str, str]
+) -> None:
+    """Protéger l'ajout sans modifier le profil ni invalider les autres chevaux."""
+    path = f"/horses/{horse_id}"
+    initial = care_client.get(path).json()
+    other = post(care_client, "/horses", {"name": "Aurore"}).json()
+    created = post(care_client, f"{path}/care-events", care_input(care_types))
+    assert created.status_code == 201
+    current = care_client.get(path).json()
+    assert current["revision"] != initial["revision"]
+    assert current == {**initial, "revision": current["revision"]}
+    assert care_client.get(f"/horses/{other['id']}").json() == other
+
+    # L'ancienne confirmation doit laisser la ligne et ses données intactes.
+    refused = delete_revision(care_client, path, initial["revision"])
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "horse_revision_conflict"
+    assert care_client.get(created.headers["Location"]).json() == created.json()
+
+    # Un échec de validation ne crée aucune nouvelle révision à confirmer.
+    invalid = care_input(care_types, care_type_id=str(uuid4()))
+    assert post(care_client, f"{path}/care-events", invalid).status_code == 422
+    assert care_client.get(path).json() == current
+    assert delete_revision(care_client, path, current["revision"]).status_code == 204
+    assert care_client.get(created.headers["Location"]).status_code == 404
 
 
 def test_history_order_filter_and_duplicate_day(
@@ -932,6 +960,7 @@ def test_failed_commit_keeps_previous_care(
     """Simuler une panne métier sans perturber les commits de contrôle de session."""
     path = f"/horses/{horse_id}/care-events"
     care = post(care_client, path, care_input(care_types)).json()
+    horse = care_client.get(f"/horses/{horse_id}").json()
     detail = f"{path}/{care['id']}"
     commit = Session.commit
 
@@ -962,6 +991,7 @@ def test_failed_commit_keeps_previous_care(
     assert response.json()["error"]["code"] == "service_unavailable"
     assert "SQL privé" not in response.text
     assert care_client.get(path).json()["items"] == [care]
+    assert care_client.get(f"/horses/{horse_id}").json() == horse
 
 
 def test_invalid_body_and_openapi_use_care_contracts(

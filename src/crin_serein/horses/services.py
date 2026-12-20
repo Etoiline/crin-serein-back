@@ -1,4 +1,4 @@
-"""Contrôler la propriété et la révision des fiches à la modification et à la suppression.
+"""Contrôler la propriété et la révision des fiches et protéger les ajouts liés au cheval.
 
 Les appelants fournissent l'UUID du responsable issu de la session, jamais d'un champ de
 formulaire. Le même refus couvre une fiche absente et une fiche étrangère, afin que la
@@ -19,6 +19,13 @@ from crin_serein.horses.models import Horse
 from crin_serein.horses.schemas import HorseView
 
 
+def horse_not_found() -> HTTPException:
+    """Conserver le même refus pour une fiche supprimée, inconnue ou appartenant à autrui."""
+    return auth_error(
+        404, "horse_not_found", "Ce cheval est introuvable ou vous n'avez pas accès à sa fiche."
+    )
+
+
 def owned_horse(database: Session, horse_id: UUID, owner_id: UUID) -> Horse:
     """Refuser de la même manière un cheval absent ou appartenant à autrui.
 
@@ -27,10 +34,34 @@ def owned_horse(database: Session, horse_id: UUID, owner_id: UUID) -> Horse:
     """
     horse = database.scalar(select(Horse).where(Horse.id == horse_id, Horse.owner_id == owner_id))
     if horse is None:
-        raise auth_error(
-            404, "horse_not_found", "Ce cheval est introuvable ou vous n'avez pas accès à sa fiche."
-        )
+        raise horse_not_found()
     return horse
+
+
+def reserve_horse_for_addition(database: Session, horse_id: UUID, owner_id: UUID) -> None:
+    """Protéger l'ajout d'un soin ou d'un rappel individuel contre une suppression.
+
+    L'UPDATE vérifie le responsable et verrouille uniquement la ligne du cheval.
+    Si un DELETE a gagné, PostgreSQL attend sa fin puis ne renvoie aucune ligne.
+    L'ajout s'arrête donc avant de référencer un cheval qui vient de disparaître.
+
+    Si l'ajout gagne, le changement de révision empêche un ancien DELETE en
+    attente d'effacer la nouvelle ligne par cascade. Un simple verrou ne ferait
+    que retarder cet effacement. Deux ajouts légitimes peuvent se succéder sans
+    devoir connaître la révision de la fiche.
+
+    L'appelant garde la transaction ouverte jusqu'à l'insertion. Un refus métier
+    ou un échec du commit annule aussi le changement de révision. Les champs du
+    cheval et leur date de dernière modification restent inchangés.
+    """
+    reserved = database.scalar(
+        update(Horse)
+        .where(Horse.id == horse_id, Horse.owner_id == owner_id)
+        .values(revision=uuid4())
+        .returning(Horse.id)
+    )
+    if reserved is None:
+        raise horse_not_found()
 
 
 def horse_belongs_to(horse_id: UUID, owner_id: UUID) -> ColumnElement[bool]:

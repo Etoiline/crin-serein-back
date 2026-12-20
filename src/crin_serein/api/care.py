@@ -13,7 +13,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Response
-from sqlalchemy import func, select
+from sqlalchemy import func, insert, select
 
 from crin_serein.api import DeleteRevision
 from crin_serein.auth.dependencies import AcceptedUser, AuthSettings, CsrfSession, Database
@@ -39,7 +39,7 @@ from crin_serein.care.services import (
     validate_care_type,
 )
 from crin_serein.demo.limits import DemoWriter, ensure_demo_capacity
-from crin_serein.horses.services import owned_horse
+from crin_serein.horses.services import reserve_horse_for_addition
 
 router = APIRouter(
     tags=["Soins"],
@@ -111,16 +111,24 @@ def create_care_event(
     settings: AuthSettings,
 ) -> CareView:
     """Rattacher le soin au cheval de l'URL et confirmer sa création après le commit."""
-    owned_horse(database, horse_id, user.id)
+    # La vérification du propriétaire protège aussi la fiche jusqu'au commit.
+    # Si le type ou le quota est refusé, la transaction entière sera annulée.
+    reserve_horse_for_addition(database, horse_id, user.id)
     validate_care_type(database, payload.care_type_id, payload.end_date)
     ensure_demo_capacity(database, settings, user.id, "care")
     now = now_utc()
-    care = CareEvent(horse_id=horse_id, created_at=now, updated_at=now, **payload.model_dump())
-    database.add(care)
+    # RETURNING fournit les valeurs réellement écrites, y compris les UUID.
+    # Préparer la réponse sous verrou évite une relecture après le commit,
+    # quand une nouvelle suppression autorisée pourrait déjà avoir retiré le soin.
+    care = database.scalars(
+        insert(CareEvent)
+        .values(horse_id=horse_id, created_at=now, updated_at=now, **payload.model_dump())
+        .returning(CareEvent)
+    ).one()
+    result = CareView.model_validate(care)
     database.commit()
-    database.refresh(care)
-    response.headers["Location"] = f"/horses/{horse_id}/care-events/{care.id}"
-    return CareView.model_validate(care)
+    response.headers["Location"] = f"/horses/{horse_id}/care-events/{result.id}"
+    return result
 
 
 @router.get("/horses/{horse_id}/care-events/{care_id}", response_model=CareView)

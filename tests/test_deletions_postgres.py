@@ -1,20 +1,24 @@
 """Exercer les suppressions concurrentes avec deux sessions HTTP et PostgreSQL.
 
-Les points de synchronisation sont placés juste avant l'envoi du SQL au pilote.
-Une comparaison en Python suivie d'un effacement par identifiant seul échouerait
-donc au premier scénario, même si les tests séquentiels de révision passaient.
+Les tests coordonnent les écritures au niveau du pilote SQL. Ils couvrent une
+modification avant le DELETE, deux suppressions simultanées et les deux ordres
+possibles entre un ajout et la suppression du cheval qui va le recevoir.
 """
 
 import os
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from queue import Queue
 from threading import Barrier, Event
+from time import monotonic, sleep
+from typing import Any
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, delete, event, select
+from psycopg import Cursor
+from sqlalchemy import Engine, delete, event, select, text
 from sqlalchemy.orm import Session
 
 from crin_serein.auth.models import User
@@ -152,3 +156,115 @@ def test_concurrent_delete_respects_last_write(
             assert sorted(job.result(timeout=15).status_code for job in attempts) == [204, 404]
     finally:
         event.remove(engine, "before_cursor_execute", coordinate)
+
+
+def wait_for_blocked_request(engine: Engine, holder: int) -> None:
+    """Attendre une contention réelle sur la première transaction avant de la libérer.
+
+    Une connexion d'observation lit un état neuf à chaque passage. Le délai
+    limite seulement l'attente en cas de régression. L'ordre des deux écritures
+    est établi par PostgreSQL, indépendamment de la vitesse des clients HTTP.
+    """
+    waiting = text(
+        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity "
+        "WHERE datname = current_database() AND usename = current_user "
+        "AND :holder = ANY(pg_blocking_pids(pid)))"
+    )
+    deadline = monotonic() + 10
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as observer:
+        while monotonic() < deadline:
+            if observer.scalar(waiting, {"holder": holder}):
+                return
+            sleep(0.02)
+    pytest.fail("La seconde écriture n'a jamais attendu la première sur le cheval.")
+
+
+@pytest.mark.parametrize("kind", ["care", "punctual", "automatic", "general"])
+@pytest.mark.parametrize("delete_first", [True, False], ids=["delete-first", "add-first"])
+def test_addition_during_horse_deletion(
+    deletion_clients: tuple[Engine, TestClient, TestClient], kind: str, delete_first: bool
+) -> None:
+    """Éviter une référence disparue et préserver tout ajout soumis à la cascade."""
+    engine, first, second = deletion_clients
+    horse = post(first, "/horses", {"name": "Serein"}).json()
+    path = f"/horses/{horse['id']}"
+    type_id = next(
+        item["id"] for item in first.get("/care-types").json() if item["code"] == "vaccin"
+    )
+    payload: dict[str, Any] = {"care_type_id": type_id}
+    if kind == "care":
+        collection, table = f"{path}/care-events", "care_events"
+        payload["care_date"] = "2024-01-01"
+    elif kind == "general":
+        collection, table = "/care-reminders/automatic", "general_care_reminders"
+        payload.update(frequency_interval=1, frequency_unit="years")
+    else:
+        collection, table = f"{path}/care-reminders", "care_reminders"
+        if kind == "automatic":
+            payload.update(automatic=True, frequency_interval=1, frequency_unit="years")
+        else:
+            payload["due_date"] = "2028-01-01"
+
+    # Arrêter le DELETE après son exécution mais avant le commit. Dans l'autre
+    # sens, arrêter l'ajout AVANT l'INSERT, pour vérifier que la protection
+    # existe déjà sans dépendre du verrou implicite de la clé étrangère.
+    hook = "after_cursor_execute" if delete_first else "before_cursor_execute"
+    statement = "DELETE FROM horses " if delete_first else f"INSERT INTO {table} "
+    holder: Queue[int] = Queue()
+    resume = Event()
+
+    def pause(_connection: object, cursor: Cursor[Any], sql: str, *_args: object) -> None:
+        if sql.startswith(statement):
+            holder.put(cursor.connection.info.backend_pid)
+            assert resume.wait(timeout=20)
+
+    event.listen(engine, hook, pause)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            try:
+                if delete_first:
+                    deletion = workers.submit(delete_revision, first, path, horse["revision"])
+                    pid = holder.get(timeout=10)
+                    addition = workers.submit(post, second, collection, payload)
+                else:
+                    addition = workers.submit(post, second, collection, payload)
+                    pid = holder.get(timeout=10)
+                    deletion = workers.submit(delete_revision, first, path, horse["revision"])
+                wait_for_blocked_request(engine, pid)
+            finally:
+                resume.set()
+            removed = deletion.result(timeout=15)
+            created = addition.result(timeout=15)
+    finally:
+        event.remove(engine, hook, pause)
+
+    if delete_first:
+        assert removed.status_code == 204
+        assert "Location" not in created.headers
+        if kind == "general":
+            assert created.status_code == 422 and created.json()["error"]["fields"] == ["horse_id"]
+            assert first.get("/care-reminders/general").json() == []
+        else:
+            assert (
+                created.status_code == 404 and created.json()["error"]["code"] == "horse_not_found"
+            )
+        assert first.get("/care-events").json()["total"] == 0
+        assert first.get("/care-reminders").json()["items"] == []
+    elif kind == "general":
+        # La règle du compte reste valide pour les futurs chevaux. La réponse
+        # est celle de sa création, quand le cheval était encore présent.
+        assert created.status_code == 200 and removed.status_code == 204
+        assert created.json()["reminders"][0]["horse_id"] == horse["id"]
+        assert first.get("/care-reminders/general").json() == [created.json()["rule"]]
+        assert first.get("/care-reminders").json()["items"] == []
+    else:
+        assert created.status_code == 201
+        assert (
+            removed.status_code == 409
+            and removed.json()["error"]["code"] == "horse_revision_conflict"
+        )
+        assert first.get(created.headers["Location"]).json() == created.json()
+        current = first.get(path).json()
+        assert current["revision"] != horse["revision"]
+        assert delete_revision(first, path, current["revision"]).status_code == 204
+        assert first.get(created.headers["Location"]).status_code == 404

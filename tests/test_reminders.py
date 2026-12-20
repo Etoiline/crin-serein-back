@@ -263,9 +263,13 @@ def test_commit_failure_remains_private(
 ) -> None:
     """Ne confirmer aucun rappel quand le commit échoue et ne jamais retourner de détail SQL."""
     original = Session.commit
+    horse_path = f"/horses/{reminder_horse}"
+    horse = reminder_client.get(horse_path).json()
 
     def fail_reminder_commit(database: Session) -> None:
-        if any(isinstance(item, CareReminder) for item in database.new):
+        # INSERT RETURNING a déjà chargé le rappel dans la session. Provoquer
+        # la panne après son insertion et avant la validation des deux écritures.
+        if any(isinstance(item, CareReminder) for item in database.identity_map.values()):
             raise SQLAlchemyError("PRIVATE_SQL_TEST_VALUE")
         original(database)
 
@@ -274,6 +278,7 @@ def test_commit_failure_remains_private(
         reminder_client, f"/horses/{reminder_horse}/care-reminders", reminder_input(reminder_types)
     )
     assert response.status_code == 503 and "PRIVATE_SQL_TEST_VALUE" not in response.text
+    assert reminder_client.get(horse_path).json() == horse
     with Session(database_engine) as database:
         assert database.scalar(select(func.count()).select_from(CareReminder)) == 0
 
@@ -284,12 +289,17 @@ def test_horse_deletion_cascades_reminders(
     """Retirer les échéances du cheval supprimé tout en gardant celles de l'autre."""
     client = reminder_client
     kept_horse = post(client, "/horses", {"name": "Aurore"}).json()["id"]
-    post(client, f"/horses/{reminder_horse}/care-reminders", reminder_input(reminder_types))
+    horse_path = f"/horses/{reminder_horse}"
+    original = client.get(horse_path).json()
+    added = post(client, f"{horse_path}/care-reminders", reminder_input(reminder_types))
+    assert added.status_code == 201
+    assert delete_revision(client, horse_path, original["revision"]).status_code == 409
+    assert client.get(added.headers["Location"]).json() == added.json()
+    horse = client.get(horse_path).json()
+    # Un ajout sur un autre cheval ne doit pas périmer la confirmation relue.
     kept = post(
         client, f"/horses/{kept_horse}/care-reminders", reminder_input(reminder_types)
     ).json()
-    horse_path = f"/horses/{reminder_horse}"
-    horse = client.get(horse_path).json()
     response = delete_revision(client, horse_path, horse["revision"])
     assert response.status_code == 204
     assert client.get("/care-reminders").json()["items"] == [kept]
@@ -431,9 +441,11 @@ def test_preview_configure_and_disable_rule(
     )
     auto = post(client, path, automatic_input(reminder_types))
     detail = auto.headers["Location"]
+    horse = client.get(f"/horses/{reminder_horse}").json()
     duplicate = post(client, path, automatic_input(reminder_types, frequency_interval=2))
     assert duplicate.status_code == 409
     assert duplicate.json()["error"]["code"] == "reminder_already_configured"
+    assert client.get(f"/horses/{reminder_horse}").json() == horse
     assert client.get(detail).json() == auto.json()
     updated = client.put(
         detail,
@@ -720,7 +732,8 @@ def test_all_horses_commit_failure_is_atomic(
     original_commit = Session.commit
 
     def fail_batch(database: Session) -> None:
-        if any(isinstance(item, GeneralCareReminder) for item in [*database.new, *database.dirty]):
+        # La réponse est construite sous verrou à partir du réglage déjà inséré.
+        if any(isinstance(item, GeneralCareReminder) for item in database.identity_map.values()):
             raise SQLAlchemyError("PRIVATE_BATCH_FAILURE")
         original_commit(database)
 

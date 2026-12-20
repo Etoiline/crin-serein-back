@@ -110,13 +110,27 @@ La base vérifie l'identifiant, le responsable et la révision dans le même
 au cheval demandé. Si aucune ligne n'est supprimée, une lecture
 privée distingue une version dépassée (`409`, même code que pour le `PUT`)
 d'une ressource absente ou inaccessible (`404`). Deux suppressions simultanées
-d'une même version donnent un seul `204`. La révision de la fiche porte sur le
-cheval et sa photo. Les soins et rappels ont leurs propres révisions.
+d'une même version donnent un seul `204`.
+
+L'ajout d'un soin ou d'un rappel individuel renouvelle la révision du cheval dans
+la transaction de création. Le premier `UPDATE` vérifie le responsable et verrouille
+la fiche jusqu'au commit. Deux résultats sont possibles en cas de suppression.
+
+- Si le cheval a été supprimé, le `POST` reçoit `404 horse_not_found` avant l'insertion.
+- Si l'ajout réussit, le `DELETE` portant l'ancienne révision reçoit
+  `409 horse_revision_conflict`. Le nouveau soin ou rappel reste disponible.
+
+La révision protège également le `PUT` de la fiche. Une ancienne saisie doit donc
+être relue après un ajout, même si les champs de la fiche et `updated_at` sont
+inchangés. Une correction ou un retrait d'un élément existant conserve la révision
+du cheval. Une validation refusée, un doublon ou une panne annule aussi le changement
+de révision. `INSERT … RETURNING` fournit les valeurs utiles à la réponse avant
+la libération du verrou. Le serveur ne confirme la création qu'après le commit.
 
 Ces contrôles réutilisent les colonnes existantes des migrations `0017` et
 `0018`. Les [tests de concurrence](tests/test_deletions_postgres.py) reproduisent
-sur PostgreSQL une modification pendant la suppression, puis deux suppressions
-simultanées depuis des sessions distinctes.
+sur PostgreSQL une modification pendant la suppression, deux suppressions simultanées
+et les deux ordres d'exécution entre un ajout et la suppression du cheval.
 
 La pagination des chevaux, demandée le 25 octobre 2026, est validée le 26 octobre 2026.
 `GET /horses` renvoie `{ items, total, all_total, offset, limit }`, avec 25 fiches
@@ -256,6 +270,10 @@ du réglage dans le corps du `PUT` ou l'en-tête `X-Revision` du `DELETE`.
 Une révision dépassée reçoit `409 reminder_revision_conflict`.
 Les échéances héritées portent la révision de leur règle générale. Un soin qui
 recalcule une échéance laisse la révision du réglage intacte.
+Une règle générale appartient au compte. Pour la créer, `FOR KEY SHARE` garantit
+la présence d'au moins un cheval jusqu'au commit, sans renouveler sa révision.
+Si le dernier cheval a déjà été supprimé, la création reçoit `422` sur `horse_id`.
+Une règle déjà créée reste applicable aux futurs chevaux.
 La migration `0018_care_reminder_revisions` initialise les soins et rappels existants.
 Appliquer la migration avant de déployer l’API et livrer la version web compatible
 dans la même mise en production.

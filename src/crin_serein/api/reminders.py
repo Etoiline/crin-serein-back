@@ -15,7 +15,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Response
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, insert, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -29,7 +29,7 @@ from crin_serein.care.models import CareEvent
 from crin_serein.care.services import validate_care_type
 from crin_serein.demo.limits import DemoWriter, ensure_demo_capacity
 from crin_serein.horses.models import Horse
-from crin_serein.horses.services import owned_horse
+from crin_serein.horses.services import owned_horse, reserve_horse_for_addition
 from crin_serein.reminders.listing import reminder_calendar, reminder_page
 from crin_serein.reminders.models import CareReminder, GeneralCareReminder
 from crin_serein.reminders.schemas import (
@@ -67,7 +67,7 @@ router = APIRouter(
 
 @contextmanager
 def reminder_write(database: Session) -> Iterator[None]:
-    """Traduire un doublon détecté pendant l'UPDATE ou le commit d'un réglage."""
+    """Traduire un doublon détecté pendant l'insertion, la modification ou le commit."""
     try:
         yield
         database.commit()
@@ -248,7 +248,16 @@ def configure_all_reminders(
     validate_care_type(database, payload.care_type_id)
     # Le verrou du responsable sérialise les réglages communs concurrents.
     database.scalar(select(User.id).where(User.id == user.id).with_for_update())
-    if database.scalar(select(Horse.id).where(Horse.owner_id == user.id).limit(1)) is None:
+    # La règle appartient au compte et survit à la suppression des chevaux.
+    # FOR KEY SHARE maintient au moins un cheval jusqu'à sa création sans
+    # changer sa révision. Si le dernier est déjà supprimé, conserver le 422.
+    existing_horse = database.scalar(
+        select(Horse.id)
+        .where(Horse.owner_id == user.id)
+        .limit(1)
+        .with_for_update(read=True, key_share=True)
+    )
+    if existing_horse is None:
         raise HTTPException(
             422,
             detail={
@@ -274,13 +283,15 @@ def configure_all_reminders(
         )
     ensure_demo_capacity(database, settings, user.id, "reminders")
     now = now_utc()
-    rule = GeneralCareReminder(
-        owner_id=user.id, created_at=now, updated_at=now, **payload.model_dump()
-    )
     with reminder_write(database):
-        database.add(rule)
-    database.refresh(rule)
-    return general_result(database, rule, user.id)
+        rule = database.scalars(
+            insert(GeneralCareReminder)
+            .values(owner_id=user.id, created_at=now, updated_at=now, **payload.model_dump())
+            .returning(GeneralCareReminder)
+        ).one()
+        # Calculer les échéances tant que le cheval nécessaire à la création existe.
+        result = general_result(database, rule, user.id)
+    return result
 
 
 @router.put("/care-reminders/general/{reminder_id}", response_model=GeneralReminderResult)
@@ -343,29 +354,25 @@ def create_reminder(
     settings: AuthSettings,
 ) -> ReminderView:
     """Enregistrer les paramètres, même sans premier soin, sans intervention fictive."""
-    owned_horse(database, horse_id, user.id)
+    reserve_horse_for_addition(database, horse_id, user.id)
     validate_care_type(database, payload.care_type_id)
     if payload.automatic:
-        # Prendre le verrou avant toute insertion automatique garde le même
-        # ordre que les écritures groupées et évite un conflit avec leurs verrous FK.
-        locked_horse = database.scalar(
-            select(Horse.id)
-            .where(Horse.id == horse_id, Horse.owner_id == user.id)
-            .with_for_update()
-        )
-        if locked_horse is None:
-            owned_horse(database, horse_id, user.id)
+        # La fiche est déjà verrouillée. Une création concurrente pour le
+        # même cheval verra le premier réglage avant de vérifier ce doublon.
         check_automatic_conflict(database, horse_id, payload.care_type_id)
-    now = now_utc()
-    reminder = CareReminder(
-        horse_id=horse_id, created_at=now, updated_at=now, **payload.model_dump()
-    )
     ensure_demo_capacity(database, settings, user.id, "reminders")
+    now = now_utc()
     with reminder_write(database):
-        database.add(reminder)
-    database.refresh(reminder)
-    response.headers["Location"] = f"/horses/{horse_id}/care-reminders/{reminder.id}"
-    return individual_view(database, reminder, user.id)
+        reminder = database.scalars(
+            insert(CareReminder)
+            .values(horse_id=horse_id, created_at=now, updated_at=now, **payload.model_dump())
+            .returning(CareReminder)
+        ).one()
+        # Construire aussi l'échéance et la règle de repli avant de libérer
+        # le cheval. Le gestionnaire ne sort normalement qu'après le commit.
+        result = individual_view(database, reminder, user.id)
+    response.headers["Location"] = f"/horses/{horse_id}/care-reminders/{result.id}"
+    return result
 
 
 @router.get("/horses/{horse_id}/care-reminders/{reminder_id}", response_model=ReminderView)

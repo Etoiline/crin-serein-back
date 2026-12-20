@@ -143,11 +143,15 @@ def test_demo_can_edit_carnet_and_logout(demo_client: TestClient) -> None:
     )
     assert updated_reminder.status_code == 200
     assert updated_reminder.json()["due_date"] == updated_date
-    # Chaque modification a remplacé la révision initiale, y compris en démo.
+    # Les deux ajouts ont aussi invalidé la confirmation de la fiche en démo.
+    # Sa révision reste ensuite stable pendant les corrections et retraits.
+    horse_path = f"/horses/{horse_id}"
+    assert delete_revision(demo_client, horse_path, updated.json()["revision"]).status_code == 409
+    current_horse = demo_client.get(horse_path)
     for resource, saved in (
         (care_url, updated_care),
         (reminder_url, updated_reminder),
-        (f"/horses/{horse_id}", updated),
+        (horse_path, current_horse),
     ):
         assert delete_revision(demo_client, resource, saved.json()["revision"]).status_code == 204
     assert post(demo_client, "/auth/logout", {}).status_code == 204
@@ -293,6 +297,7 @@ def test_demo_care_quota_keeps_updates_and_deletions_available(
     refused = post(demo_client, f"/horses/{horses[1]['id']}/care-events", payload)
     assert refused.status_code == 409
     assert refused.json()["error"]["code"] == "demo_care_limit"
+    assert demo_client.get(f"/horses/{horses[1]['id']}").json() == horses[1]
     item = f"{path}/{created.json()['id']}"
     updated = demo_client.put(
         item,
@@ -325,9 +330,11 @@ def test_demo_reminder_quota_combines_individual_and_general_rules(
     assert delete_revision(demo_client, item, created.json()["revision"]).status_code == 204
     shared = post(demo_client, "/care-reminders/automatic", general)
     assert shared.status_code == 200
+    current = demo_client.get(f"/horses/{horse['id']}").json()
     refused = post(demo_client, path, payload)
     assert refused.status_code == 409
     assert refused.json()["error"]["code"] == "demo_reminder_limit"
+    assert demo_client.get(f"/horses/{horse['id']}").json() == current
     shared_path = f"/care-reminders/general/{shared.json()['rule']['id']}"
     updated = demo_client.put(
         shared_path,

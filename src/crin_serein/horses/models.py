@@ -65,7 +65,8 @@ class Horse(Base):
     photo_version: Mapped[UUID | None] = mapped_column(Uuid)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    # La révision change à chaque sauvegarde, indépendamment de l'heure et de la photo.
+    # Une sauvegarde de la fiche ou un ajout soumis à sa cascade renouvelle ce jeton.
+    # Un soin ou rappel ajouté après la confirmation doit empêcher l'ancien DELETE.
     revision: Mapped[UUID] = mapped_column(Uuid, nullable=False, default=uuid4)
 
     @property

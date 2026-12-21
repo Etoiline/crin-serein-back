@@ -1,13 +1,12 @@
-# Environnements Python propres à la machine et caches de développement.
-#
-# Ces exclusions couvrent les fichiers non suivis, pas ceux déjà présents dans
-# l'historique Git. L'exception .env.example permet de partager les noms de réglages
-# sans versionner les valeurs privées réellement utilisées par la machine.
+# Éviter d'ajouter au dépôt les fichiers propres à une machine et les données privées.
+# Les motifs sans chemin s'appliquent aussi dans les sous-dossiers. Git continue
+# de suivre un fichier déjà indexé, même si une règle ajoutée ensuite le couvre.
+
+# Environnements Python, caches, rapports de tests et distributions locales.
 .venv/
 venv/
 __pycache__/
 *.py[cod]
-# Métadonnées générées, résultats de tests et fichiers de distribution.
 *.egg-info/
 .pytest_cache/
 .mypy_cache/
@@ -18,17 +17,117 @@ __pycache__/
 htmlcov/
 dist/
 build/
-# Les secrets locaux restent hors du dépôt ; seul l'exemple fictif est versionné.
-.env
-.env.*
-!.env.example
-# Mots de passe et clés privées générés localement, jamais versionnés.
+
+# Les variables locales et les exports Railway (api.env, web.env, postgres.env)
+# restent privés même après déplacement hors de .secrets ou ajout d'un suffixe.
+# Les deux motifs couvrent aussi .env et .env.* sans préfixe. Seul le modèle
+# de la racine est partagé pour initialiser une installation et la pile CI.
+*.env
+*.env.*
+!/.env.example
+.envrc
+.envrc.*
 .secrets/
-# Données locales et journaux produits pendant les essais.
+secrets/
+secret.*
+*.secret
+*.secrets
+*.secret.*
+*.secrets.*
+secrets.*
+*.private
+*.private.*
+*.local
+*.local.*
+
+# Mots de passe montés par Compose et fichiers d'accès aux services. Les noms
+# sans extension couvrent aussi une copie isolée d'un secret hors de son dossier.
+postgres_*_password
+postgres_password
+smtp_password
+trusted_proxy_secret
+api_proxy_secret
+.pgpass
+.pgpass.*
+pgpass.conf
+.pg_service.conf
+pg_service.conf
+.netrc
+_netrc
+.git-credentials
+.npmrc
+.pypirc
+pip.conf
+pip.ini
+auth.toml
+.aws/
+.kube/
+**/.docker/config.json
+credentials
+credentials.*
+*-credentials.json
+*_credentials.json
+service-account*.json
+service_account*.json
+client_secret*.json
+
+# Clés TLS et SSH, certificats locaux et conteneurs pouvant inclure une clé
+# privée. Un certificat public peut être associé à la configuration d'une
+# machine. Les certificats de développement sont régénérés par initialize_local.
+.ssh/
+id_rsa
+id_dsa
+id_ecdsa
+id_ecdsa_sk
+id_ed25519
+id_ed25519_sk
+*.key
+*.key.*
+*.pem
+*.pem.*
+*.crt
+*.cer
+*.der
+*.p12
+*.pfx
+*.ppk
+*.jks
+*.keystore
+*.kdbx
+
+# Un export PostgreSQL contient potentiellement tous les comptes et carnets.
+# Les formes avec suffixe couvrent les sauvegardes compressées ou datées
+# comme .sql.gz, .dump.zst ou .backup.zip. Les migrations Alembic sont en Python.
+backup/
+backups/
+dump/
+dumps/
+pgdata/
+*.sql
+*.sql.*
+*.dump
+*.dump.*
+*.pgdump
+*.pgdump.*
+*.backup
+*.backup.*
+*.bak
+*.bak.*
+pg_dump*.tar*
+backup*.tar*
+
+# Les journaux de transaction SQLite peuvent contenir les mêmes données que
+# la base principale, même quand celle-ci a déjà été déplacée ou supprimée.
 *.sqlite
+*.sqlite-*
 *.sqlite3
+*.sqlite3-*
 *.db
+*.db-journal
+*.db-wal
+*.db-shm
 *.log
+
 # Fichiers propres aux éditeurs et au système d'exploitation.
 .idea/
 .DS_Store

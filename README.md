@@ -437,6 +437,30 @@ place dans une file de threads en attente. Une photo invalide garde le refus
 **422** sur le champ `photo`. Le formulaire conserve sa saisie pour permettre un
 nouvel essai. Les limites de 5 Mio et 20 millions de pixels restent appliquées.
 
+## Fichiers privés et contexte Docker
+
+Conserver les valeurs locales dans `.env` et les mots de passe et certificats dans
+`.secrets/`. Placer les sauvegardes PostgreSQL dans `backups/`, en particulier les
+archives sans extension reconnaissable. Le fichier `.gitignore` couvre aussi les
+exports Railway, les clés et les sauvegardes SQL compressées dans les sous-dossiers.
+Seul le modèle `.env.example` à la racine est destiné au partage.
+
+Avant publication, `git ls-files --cached --ignored --exclude-per-directory=.gitignore`
+permet de repérer les fichiers déjà suivis qui correspondent aux exclusions du projet.
+Une nouvelle règle ne retire aucun fichier de l'historique. Ces contrôles se fondent
+sur les noms des fichiers et ne détectent pas un secret écrit dans le code.
+
+Les trois Dockerfiles utilisent la racine du backend. Le fichier `.dockerignore`
+autorise uniquement les sources, ressources et scripts nécessaires aux images.
+Lors de l'ajout d'une ressource, vérifier son chemin dans cette liste et les
+instructions `COPY` du Dockerfile concerné. Le modèle `.env.example` reste sur
+l'hôte. Compose et `init-local` y accèdent en dehors de la construction des images.
+
+Le test Git s'exécute avec les tests Python habituels. Pour vérifier aussi le
+contexte Docker, définir `CRIN_TEST_DOCKERIGNORE=1` et exécuter
+`python -m pytest tests/test_file_exclusions.py`. Ce test utilise des fichiers
+fictifs dans un dossier temporaire et une image vide, sans démarrer de service.
+
 ## Détection de secrets
 
 Les mots de passe des comptes fictifs de tests sont générés à chaque processus dans
@@ -491,6 +515,8 @@ Le script reprend les fichiers et leurs modes Git sans importer les anciens
 commits. Il refuse notamment les adresses des auteurs et des créateurs de tags
 privés recopiées dans le contenu, les clés privées aux extensions courantes,
 les fichiers `.env` et le dossier `.secrets`. L'exemple `.env.example` est conservé.
+Si un fichier suivi correspond aux règles du `.gitignore` du commit, le script
+refuse de créer la copie, même si ce fichier a été ajouté avec `git add -f`.
 Ces vérifications ciblées complètent la recherche de secrets et la relecture du
 contenu. Avant toute publication, contrôler la copie et utiliser uniquement son
 historique pour le nouveau dépôt distant.

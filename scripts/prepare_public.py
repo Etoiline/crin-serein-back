@@ -122,6 +122,13 @@ def prepare_public(source: Path, destination: Path) -> str:
         git(public, "unpack-objects", "-q", data=pack)
         git(public, "read-tree", tree)
         git(public, "checkout-index", "--all")
+
+        # Un ajout forcé peut avoir enregistré une sauvegarde malgré le .gitignore.
+        # Relire les règles du commit dans le dépôt temporaire écarte les changements
+        # locaux et les exclusions personnelles. Refuser toute la copie évite de
+        # laisser un fichier privé récupérable parmi les objets Git déjà déballés.
+        if git(public, "ls-files", "--cached", "--ignored", "--exclude-per-directory=.gitignore"):
+            raise ValueError("Un fichier suivi malgré le .gitignore bloque la copie publique.")
         git(public, "commit", "--quiet", "-m", "🎉 Create the initial Crin Serein backend snapshot")
 
         # Vérifier le contenu, l'absence de parent et les deux rôles de Git avant

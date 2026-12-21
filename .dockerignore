@@ -1,21 +1,65 @@
-# Exclure du contexte Docker les environnements locaux, les caches et les secrets.
-#
-# Le contexte est transmis au moteur de build avant les instructions COPY : ces
-# exclusions protègent donc aussi les fichiers qui ne seraient pas copiés explicitement.
-# Les secrets utiles à l'exécution sont montés par Compose, jamais récupérés depuis ce
-# contexte.
-.git
-.venv
-.cache
-.tmp
-__pycache__
-*.py[cod]
-.pytest_cache
-.mypy_cache
-.ruff_cache
-.coverage
-htmlcov
-.env
-.env.*
-# Aucun mot de passe ou certificat privé local ne doit entrer dans une image.
-.secrets
+# Les trois Dockerfiles construisent leurs images depuis la racine du backend.
+# Exclure tout par défaut limite les fichiers transmis au moteur de construction.
+# Les clés (.key, .pem, .p12), sauvegardes SQL, bases, journaux et configurations
+# locales sont inutiles à la construction. Ne réintégrer que les sources requises.
+**
+
+# Dépendances figées, code de l'API et ressources des emails. Ajouter ici le
+# chemin précis de toute nouvelle ressource statique nécessaire au service.
+!pyproject.toml
+!poetry.lock
+!src/**/*.py
+!src/crin_serein/auth/assets/email.html
+!src/crin_serein/auth/assets/logo.png
+!src/crin_serein/auth/assets/logo.svg
+
+# Alembic a besoin de sa configuration et de son modèle de révision. Les outils
+# et les tests Python sont aussi utilisés par les cibles de développement et de CI.
+!alembic.ini
+!alembic/**/*.py
+!alembic/script.py.mako
+!scripts/**/*.py
+!tests/**/*.py
+
+# Les images PostgreSQL locale et Railway partagent les règles d'accès. Les
+# certificats et les mots de passe arrivent au démarrage, via Compose ou Railway.
+!docker/postgres/entrypoint.sh
+!docker/postgres/pg_hba.conf
+!deploy/railway/init-roles.sh
+!deploy/railway/postgres-entrypoint.sh
+
+# La dernière règle applicable l'emporte. Ces exclusions restent après les
+# exceptions Python pour écarter aussi un fichier .py sous .secrets, .venv ou
+# un dossier de sauvegarde. Le motif ** couvre la racine et toute profondeur.
+# Le modèle .env.example reste dans Git et se lit via le montage d'init-local.
+**/.*
+**/.*/**
+**/venv/**
+**/__pycache__/**
+**/build/**
+**/dist/**
+**/htmlcov/**
+**/secrets/**
+**/backup/**
+**/backups/**
+**/dump/**
+**/dumps/**
+**/pgdata/**
+**/*.env.*
+**/*.secret.*
+**/*.secrets.*
+**/secret.*
+**/secrets.*
+**/credentials.*
+**/*.private.*
+**/*.local.*
+
+# Une copie renommée, comme un export .sql.py, pourrait sinon entrer dans une
+# exception Python. Garder ici les suffixes des clés et sauvegardes concernées.
+**/*.key.*
+**/*.pem.*
+**/*.sql.*
+**/*.dump.*
+**/*.pgdump.*
+**/*.backup.*
+**/*.bak.*

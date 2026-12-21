@@ -100,6 +100,22 @@ def test_refuse_private_content(private_repo: Path, tmp_path: Path, filename: st
     assert not destination.exists()
 
 
+def test_refuse_forced_backup_from_committed_rules(private_repo: Path, tmp_path: Path) -> None:
+    """Un brouillon du .gitignore ne doit pas masquer une sauvegarde déjà enregistrée."""
+    rules = private_repo / ".gitignore"
+    rules.write_text("*.sql.*\n", encoding="utf-8")
+    (private_repo / "latest.sql.gz").write_bytes(b"test")
+    git(private_repo, "add", ".gitignore")
+    git(private_repo, "add", "--force", "latest.sql.gz")
+    git(private_repo, "commit", "-m", "Simuler une sauvegarde ajoutée de force")
+    rules.write_text("", encoding="utf-8")
+
+    destination = tmp_path / "public"
+    with pytest.raises(ValueError, match="fichier suivi"):
+        prepare_public(private_repo, destination)
+    assert not destination.exists()
+
+
 def test_keep_existing_repositories_and_refuse_personal_identity(
     private_repo: Path, tmp_path: Path
 ) -> None:

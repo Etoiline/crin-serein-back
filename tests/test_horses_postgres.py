@@ -39,7 +39,9 @@ from tests.auth_support import (
     register_verified,
 )
 from tests.test_horse_pagination import populate_horses
+from tests.test_horse_photos import photo
 from tests.test_horses import put
+from tests.test_private_read_queries import sql_operations
 
 pytestmark = [
     pytest.mark.postgres,
@@ -158,11 +160,21 @@ def test_postgres_journey_isolation_and_constraints(horse_pg_engine: Engine) -> 
             register_verified(client, mailbox, emails[0])
             assert login(client, emails[0]).status_code == 200
             owner_id = UUID(client.get("/auth/me").json()["user"]["id"])
-            result = post(client, "/horses", {"name": "Serein", "birth_year": 2015})
+            result = post(
+                client,
+                "/horses",
+                {"name": "Serein", "birth_year": 2015, "photo": photo(size=(48, 32))},
+            )
             assert result.status_code == 201
             horse = result.json()
             horse_id = horse["id"]
             assert client.get(f"/horses/{horse_id}").json()["birth_year"] == 2015
+            # Mesurer le GET après la création pour couvrir la lecture du bytea
+            # sur le schéma migré, avec les droits du rôle utilisé par l'API.
+            with sql_operations(horse_pg_engine) as operations:
+                image = client.get(horse["photo_url"])
+            assert image.status_code == 200 and image.headers["content-type"] == "image/webp"
+            assert len(operations) <= 4, operations
             updated = put(
                 client,
                 horse,
@@ -207,6 +219,7 @@ def test_postgres_journey_isolation_and_constraints(horse_pg_engine: Engine) -> 
             assert login(client, emails[1]).status_code == 200
             assert client.get("/horses").json()["items"] == []
             assert client.get(f"/horses/{horse_id}").status_code == 404
+            assert client.get(horse["photo_url"]).status_code == 404
             assert put(client, updated.json(), {"name": "Refusé"}).status_code == 404
             path = f"/horses/{horse_id}"
             assert delete_revision(client, path, updated.json()["revision"]).status_code == 404

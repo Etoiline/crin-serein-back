@@ -2,7 +2,8 @@
 
 Les cas couvrent conservation, remplacement et retrait, puis une erreur de commit qui
 doit préserver l'image précédente. Les essais de concurrence vérifient le budget de
-conversion et sa récupération après un contenu invalide.
+conversion et sa récupération après un contenu invalide. Les mesures SQL distinguent
+le coût de la requête privée et les colonnes réellement demandées pour chaque vue.
 """
 
 import asyncio
@@ -10,15 +11,16 @@ import base64
 import io
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
-from typing import cast
-from uuid import UUID
+from typing import Any, cast
+from uuid import UUID, uuid4
 from zipfile import ZipFile
 
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from PIL import Image
-from sqlalchemy import Engine, inspect, select
+from sqlalchemy import Connection, Engine, event, inspect, select
+from sqlalchemy.engine import ExecutionContext
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -35,6 +37,7 @@ from tests.auth_support import (
     register_verified,
 )
 from tests.test_horses import put
+from tests.test_private_read_queries import sql_operations
 
 
 @pytest.fixture
@@ -83,6 +86,58 @@ def test_photo_is_private_normalized_and_deferred(
     # La fin de session interdit aussi l'URL directe d'une image déjà connue.
     assert post(horse_client, "/auth/logout", {}).status_code == 204
     assert horse_client.get(horse["photo_url"]).status_code == 401
+
+
+@pytest.mark.parametrize("with_photo", [True, False])
+def test_photo_sql_budget(
+    horse_client: TestClient, database_engine: Engine, with_photo: bool
+) -> None:
+    """Limiter le GET à une lecture métier, y compris pour une fiche sans photo."""
+    data = {"name": "Serein", "photo": photo(size=(48, 32)) if with_photo else None}
+    horse = post(horse_client, "/horses", data).json()
+    url = horse["photo_url"] or f"/horses/{horse['id']}/photo"
+
+    # La connexion et la création sont hors mesure. Les contrôles de session,
+    # l'écriture d'activité et les CGU restent dans le budget de la requête HTTP.
+    with sql_operations(database_engine) as operations:
+        response = horse_client.get(url)
+
+    assert response.status_code == (200 if with_photo else 404)
+    if not with_photo:
+        assert response.json()["error"]["message"] == "Aucune photo disponible pour ce cheval."
+    assert operations.count("UPDATE") == 1
+    assert len(operations) <= 4, operations
+
+
+def test_only_photo_route_selects_pixels(horse_client: TestClient, database_engine: Engine) -> None:
+    """Écarter les octets des lectures JSON et les colonnes de fiche du téléchargement."""
+    horse = post(horse_client, "/horses", {"name": "Serein", "photo": photo(size=(48, 32))}).json()
+    projections: list[tuple[str, ...]] = []
+
+    def observe(
+        connection: Connection,
+        cursor: Any,
+        statement: str,
+        parameters: Any,
+        context: ExecutionContext,
+        executemany: bool,
+    ) -> None:
+        """Repérer aussi une sous-requête de comptage qui inclurait la photo."""
+        # Seuls les noms de colonnes sont conservés, sans paramètres ni contenu privé.
+        if "photo_data" in statement.lower():
+            projections.append(tuple(column[0] for column in cursor.description))
+
+    event.listen(database_engine, "after_cursor_execute", observe)
+    try:
+        # Un filtre active les deux compteurs, avant et après recherche.
+        assert horse_client.get("/horses", params={"q": "Serein"}).json()["items"] == [horse]
+        assert horse_client.get(f"/horses/{horse['id']}").json() == horse
+        assert horse_client.get("/horses/options").status_code == 200
+        assert projections == []
+        assert horse_client.get(horse["photo_url"]).status_code == 200
+        assert projections == [("photo_data",)]
+    finally:
+        event.remove(database_engine, "after_cursor_execute", observe)
 
 
 def test_photo_is_preserved_replaced_removed_and_deleted(horse_client: TestClient) -> None:
@@ -154,7 +209,12 @@ def test_photo_respects_owner_and_csrf(horse_client: TestClient, mailbox: Mailbo
     post(horse_client, "/auth/logout", {})
     register_verified(horse_client, mailbox, email="other@example.com")
     assert login(horse_client, email="other@example.com").status_code == 200
-    assert horse_client.get(horse["photo_url"]).status_code == 404
+    # Même avec le bon identifiant de version, le second compte ne peut pas
+    # distinguer le cheval du premier compte d'une fiche qui n'existe pas.
+    foreign = horse_client.get(horse["photo_url"])
+    unknown = horse_client.get(f"/horses/{uuid4()}/photo")
+    assert foreign.status_code == unknown.status_code == 404
+    assert foreign.json()["error"] == unknown.json()["error"]
     assert put(horse_client, horse, {"name": "Refusé", "photo": photo()}).status_code == 404
     absent = post(horse_client, "/horses", {"name": "Sans photo"}).json()
     assert absent["photo_url"] is None

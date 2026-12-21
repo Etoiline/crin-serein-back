@@ -18,7 +18,6 @@ from crin_serein.api import DeleteRevision
 from crin_serein.auth.dependencies import AcceptedUser, AuthSettings, CsrfSession, Database
 from crin_serein.auth.schemas import ErrorView
 from crin_serein.auth.security import now_utc
-from crin_serein.auth.services import auth_error
 from crin_serein.demo.limits import (
     DemoWriter,
     ensure_demo_capacity,
@@ -38,6 +37,7 @@ from crin_serein.horses.services import (
     delete_owned_horse,
     horse_revision_conflict,
     owned_horse,
+    owned_horse_photo,
     update_owned_horse,
 )
 
@@ -108,11 +108,11 @@ def read_horse(horse_id: UUID, database: Database, user: AcceptedUser) -> HorseV
 
 @router.get("/{horse_id}/photo", response_class=Response)
 def read_horse_photo(horse_id: UUID, database: Database, user: AcceptedUser) -> Response:
-    """Servir les pixels au seul responsable, avec les protections HTTP privées communes."""
-    horse = owned_horse(database, horse_id, user.id)
-    if horse.photo_data is None:
-        raise auth_error(404, "horse_not_found", "Aucune photo disponible pour ce cheval.")
-    return Response(content=horse.photo_data, media_type="image/webp")
+    """Servir le WebP déjà normalisé avec les protections HTTP des lectures privées."""
+    # La version dans l'URL permet au navigateur de repérer un remplacement.
+    # Chaque GET reste soumis à la session, aux CGU et au contrôle du propriétaire.
+    photo = owned_horse_photo(database, horse_id, user.id)
+    return Response(content=photo, media_type="image/webp")
 
 
 @router.put("/{horse_id}", response_model=HorseView)

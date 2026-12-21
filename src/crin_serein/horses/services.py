@@ -1,4 +1,4 @@
-"""Contrôler la propriété et la révision des fiches et protéger les ajouts liés au cheval.
+"""Contrôler l'accès aux fiches et photos, les révisions et les ajouts liés au cheval.
 
 Les appelants fournissent l'UUID du responsable issu de la session, jamais d'un champ de
 formulaire. Le même refus couvre une fiche absente et une fiche étrangère, afin que la
@@ -36,6 +36,27 @@ def owned_horse(database: Session, horse_id: UUID, owner_id: UUID) -> Horse:
     if horse is None:
         raise horse_not_found()
     return horse
+
+
+def owned_horse_photo(database: Session, horse_id: UUID, owner_id: UUID) -> bytes:
+    """Lire le WebP et vérifier son responsable dans une seule requête.
+
+    Charger la fiche puis accéder à son attribut différé déclencherait une seconde
+    lecture pour chaque image de la page. En sélectionnant directement les octets,
+    la base applique le contrôle de propriété au moment de lire la photo et ne
+    renvoie ni les notes ni les autres champs de la fiche.
+    """
+    row = database.execute(
+        select(Horse.photo_data).where(Horse.id == horse_id, Horse.owner_id == owner_id)
+    ).one_or_none()
+    # Une lecture scalaire confondrait l'absence de ligne et une colonne NULL.
+    # Seul le responsable d'une fiche existante peut savoir qu'elle est sans photo.
+    if row is None:
+        raise horse_not_found()
+    photo = row[0]
+    if photo is None:
+        raise auth_error(404, "horse_not_found", "Aucune photo disponible pour ce cheval.")
+    return photo
 
 
 def reserve_horse_for_addition(database: Session, horse_id: UUID, owner_id: UUID) -> None:

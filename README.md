@@ -87,8 +87,11 @@ de pixels maximum), appliquer l'orientation et réencoder sans métadonnées.
 Les POST/PUT de fiche acceptent `photo` en URL de données base64 ; l'omission
 préserve la photo existante et `null` la retire. Les pixels et la fiche sont
 enregistrés atomiquement. `photo_url` indique la lecture privée
-`GET /horses/{id}/photo?v={version}`, sans octets dans le JSON de liste.
-L'export inclut `photos/{id}.webp` ; supprimer une fiche retire aussi sa photo.
+`GET /horses/{id}/photo?v={version}`. Après le contrôle de session et des CGU,
+un seul `SELECT` lit le WebP en filtrant par cheval et par responsable. La réponse
+conserve `Cache-Control: no-store`. Les compteurs, les listes, les fiches JSON et
+les options ne sélectionnent pas `photo_data`.
+L'export inclut `photos/{id}.webp`. Supprimer une fiche retire aussi sa photo.
 Reconstruire l'image API pour installer la dépendance avant de relancer le service.
 
 Les fiches retournent une `revision` UUID, initialisée par la migration

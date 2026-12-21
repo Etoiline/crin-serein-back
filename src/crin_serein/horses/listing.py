@@ -8,7 +8,7 @@ seulement nom et identifiant sans reprendre les filtres de la liste.
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_, select, true
+from sqlalchemy import Select, and_, func, or_, select, true
 from sqlalchemy.orm import Session
 
 from crin_serein.core.search import SearchText, normalize_search_text
@@ -16,6 +16,17 @@ from crin_serein.horses.models import Horse
 from crin_serein.horses.schemas import HorseListView, HorseOptionView, HorseView
 
 HorseSexFilter = Literal["mare", "gelding", "stallion", "unknown"]
+
+
+def _horse_count(database: Session, statement: Select[Horse]) -> int:
+    """Compter les fiches avec les mêmes filtres, avant le tri et la pagination.
+
+    Une sous-requête construite depuis le modèle inclurait toutes ses colonnes,
+    même la photo différée. Remplacer les colonnes par COUNT(*) conserve la
+    table et les conditions du carnet sans demander les octets de chaque image.
+    """
+    count = statement.with_only_columns(func.count(), maintain_column_froms=True)
+    return database.scalar(count) or 0
 
 
 def horse_page(
@@ -28,7 +39,7 @@ def horse_page(
 ) -> HorseListView:
     """Appliquer propriété, recherche et sexe avant les deux compteurs et la limite SQL."""
     statement = select(Horse).where(Horse.owner_id == owner_id)
-    all_total = database.scalar(select(func.count()).select_from(statement.subquery())) or 0
+    all_total = _horse_count(database, statement)
     if sex is not None:
         statement = statement.where(Horse.sex.is_(None) if sex == "unknown" else Horse.sex == sex)
     words = dict.fromkeys(normalize_search_text(search).split())
@@ -39,17 +50,13 @@ def horse_page(
             *(or_(*(field.contains(word, autoescape=True) for field in fields)) for word in words),
         )
     )
-    total = (
-        database.scalar(select(func.count()).select_from(statement.subquery()))
-        if sex or words
-        else all_total
-    )
+    total = _horse_count(database, statement) if sex or words else all_total
     rows = database.scalars(
         statement.order_by(func.lower(Horse.name), Horse.id).offset(offset).limit(limit)
     )
     return HorseListView(
         items=[HorseView.model_validate(horse) for horse in rows],
-        total=total or 0,
+        total=total,
         all_total=all_total,
         offset=offset,
         limit=limit,

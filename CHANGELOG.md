@@ -1,5 +1,6 @@
 # Changelog
 
+- Fetch monthly reminder previews and undated counts in one SQL query, filtering out one-off reminders outside the selected month.
 - Fetch each private horse photo with a single ownership-filtered query and exclude image data from list counts.
 - Protect new care events and individual reminders from concurrent horse deletion, and require a horse to remain present until general reminder creation commits.
 - Require `X-Revision` and check ownership and revision atomically when deleting horses, care events, and individual or general reminders.

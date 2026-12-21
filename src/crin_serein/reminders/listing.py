@@ -4,8 +4,9 @@ Les règles spécifiques remplacent les règles générales, sans retirer les ra
 ponctuels. Les dates calculées restent synchronisées avec le dernier soin réel.
 
 L'union SQL garde les rappels ponctuels et retire uniquement l'héritage remplacé par une
-exception. Les totaux portent sur toute la sélection, tandis qu'un jour du calendrier
-transporte au plus deux aperçus et ouvre une liste paginée pour le détail.
+exception. Le résumé mensuel et le compteur des règles sans date partagent le même
+calcul des échéances. Deux aperçus par jour suffisent à la grille, la liste paginée
+reste disponible pour les journées plus chargées.
 """
 
 from calendar import monthrange
@@ -13,7 +14,7 @@ from datetime import date
 from typing import Any
 from uuid import UUID, uuid5
 
-from sqlalchemy import Date, and_, case, exists, func, literal, select, union_all
+from sqlalchemy import Date, and_, case, exists, func, literal, or_, select, union_all
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import ColumnElement
@@ -69,7 +70,11 @@ def sqlite_next_date(element: NextReminderDate, compiler: SQLCompiler, **kw: Any
 
 
 def effective_reminder_rows(
-    owner_id: UUID, horse_id: UUID | None = None, care_type_id: UUID | None = None
+    owner_id: UUID,
+    horse_id: UUID | None = None,
+    care_type_id: UUID | None = None,
+    *,
+    punctual_range: tuple[date, date] | None = None,
 ) -> CTE:
     """Réunir les sources autorisées puis calculer la date avant tri, filtres et limites."""
     care = (
@@ -86,7 +91,10 @@ def effective_reminder_rows(
         care = care.where(CareEvent.horse_id == horse_id)
     if care_type_id is not None:
         care = care.where(CareEvent.care_type_id == care_type_id)
-    latest = care.subquery()
+    # Les règles spécifiques et héritées ont besoin du même dernier soin.
+    # Une expression commune évite de répéter l'agrégation de l'historique
+    # dans les deux branches de l'union.
+    latest = care.cte("latest_care")
     individual = (
         select(
             CareReminder.id.label("record_id"),
@@ -124,6 +132,14 @@ def effective_reminder_rows(
         )
         .where(Horse.owner_id == owner_id)
     )
+    if punctual_range is not None:
+        # La date d'un rappel ponctuel est déjà connue en base. On peut donc
+        # écarter les autres mois avant l'union. Les règles automatiques doivent
+        # toutes rester candidates, y compris celles qui attendent un premier soin
+        # ou remplacent une règle générale dont la date serait différente.
+        individual = individual.where(
+            or_(CareReminder.automatic, CareReminder.due_date.between(*punctual_range))
+        )
     inherited = (
         select(
             GeneralCareReminder.id.label("record_id"),
@@ -241,40 +257,54 @@ def reminder_calendar(
     care_type_id: UUID | None,
     month: str,
 ) -> ReminderCalendarView:
-    """Limiter chaque jour à deux aperçus SQL tout en gardant ses compteurs complets."""
+    """Lire le résumé du mois et le nombre de rappels sans date en une seule instruction.
+
+    Les deux résultats utilisent les mêmes échéances filtrées par responsable, cheval
+    et type. Une correction de soin concurrente ne peut donc pas faire compter une
+    règle à la fois dans une journée et parmi les rappels sans date.
+    """
     year, number = map(int, month.split("-"))
-    rows = effective_reminder_rows(owner_id, horse_id, care_type_id)
-    bounded = (
-        select(rows)
-        .where(
-            rows.c.due_date >= date(year, number, 1),
-            rows.c.due_date <= date(year, number, monthrange(year, number)[1]),
+    # Deux bornes inclusives permettent aussi de consulter décembre 9999
+    # sans construire le premier jour du mois suivant.
+    bounds = date(year, number, 1), date(year, number, monthrange(year, number)[1])
+    rows = effective_reminder_rows(owner_id, horse_id, care_type_id, punctual_range=bounds)
+    undated = (
+        select(func.count().label("undated_total"))
+        .select_from(rows)
+        .where(rows.c.due_date.is_(None))
+        .subquery("undated_reminders")
+    )
+    # Seules les échéances du mois participent au classement. La fenêtre compte
+    # la journée entière avant de retenir les deux premières lignes dans le même
+    # ordre que la liste paginée. Les rappels sans date n'ont pas besoin de tri.
+    ranked = (
+        select(
+            rows,
+            func.count().over(partition_by=rows.c.due_date).label("day_total"),
+            func.row_number()
+            .over(partition_by=rows.c.due_date, order_by=reminder_order(rows))
+            .label("position"),
         )
-        .cte("month_reminders")
+        .where(rows.c.due_date.between(*bounds))
+        .cte("ranked_reminders")
     )
-    ranked = select(
-        bounded,
-        func.count().over(partition_by=bounded.c.due_date).label("day_total"),
-        func.row_number()
-        .over(partition_by=bounded.c.due_date, order_by=reminder_order(bounded))
-        .label("position"),
-    ).cte("ranked_reminders")
-    previews: dict[date, list[ReminderView]] = {}
-    totals: dict[date, int] = {}
-    for row in database.execute(
-        select(ranked).where(ranked.c.position <= 2).order_by(*reminder_order(ranked))
-    ).mappings():
-        previews.setdefault(row["due_date"], []).append(row_view(dict(row)))
-        totals[row["due_date"]] = row["day_total"]
-    undated_total = (
-        database.scalar(select(func.count()).select_from(rows).where(rows.c.due_date.is_(None)))
-        or 0
+    # COUNT(*) fournit toujours une ligne. Partir de celle-ci et garder la
+    # limite dans le ON préserve le compteur même si aucun jour n'a de rappel.
+    statement = (
+        select(undated.c.undated_total, ranked)
+        .select_from(undated)
+        .outerjoin(ranked, ranked.c.position <= 2)
+        .order_by(ranked.c.due_date, ranked.c.position)
     )
-    return ReminderCalendarView(
-        month=month,
-        days=[
-            ReminderCalendarDay(day=day, total=totals[day], items=items)
-            for day, items in previews.items()
-        ],
-        undated_total=undated_total,
-    )
+    days: dict[date, ReminderCalendarDay] = {}
+    undated_total = 0
+    for row in database.execute(statement).mappings():
+        undated_total = row["undated_total"]
+        day = row["due_date"]
+        if day is None:
+            # Mois vide, seule la partie compteur de la jointure est renseignée.
+            continue
+        if day not in days:
+            days[day] = ReminderCalendarDay(day=day, total=row["day_total"], items=[])
+        days[day].items.append(row_view(dict(row)))
+    return ReminderCalendarView(month=month, days=list(days.values()), undated_total=undated_total)

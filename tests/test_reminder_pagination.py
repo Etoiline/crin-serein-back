@@ -1,8 +1,8 @@
 """Exercer les pages SQL, les résumés mensuels et les dates calculées des rappels.
 
 Les additions de mois et d'années sont rapprochées des pages et compteurs réellement
-obtenus. Le résumé mensuel doit conserver ses totaux complets malgré les aperçus
-limités, et exclure les données d'un autre compte.
+obtenus. Le résumé mensuel doit lire les aperçus et les compteurs en une seule
+instruction, même sans journée à afficher, et exclure les données d'un autre compte.
 """
 
 from datetime import date
@@ -21,6 +21,7 @@ from crin_serein.reminders.models import CareReminder, GeneralCareReminder
 from crin_serein.reminders.schemas import FrequencyUnit
 from crin_serein.reminders.services import next_care_date
 from tests.auth_support import Mailbox, login, register_verified
+from tests.test_private_read_queries import sql_operations
 from tests.test_reminders import reminder_client as reminder_client
 from tests.test_reminders import reminder_horse as reminder_horse
 from tests.test_reminders import reminder_types as reminder_types
@@ -174,27 +175,80 @@ def test_pages_and_calendar_keep_complete_counts(
     ).json()
     assert undated["total"] == 30 and len(undated["items"]) == 5
     assert all(item["due_date"] is None for item in undated["items"])
-    response = reminder_client.get("/care-reminders/calendar", params={"month": "2024-02"})
+    # Compter uniquement le GET du mois. La session, son activité et les CGU
+    # restent contrôlées avant l'unique lecture des échéances du responsable.
+    with sql_operations(database_engine) as operations:
+        response = reminder_client.get("/care-reminders/calendar", params={"month": "2024-02"})
     assert response.status_code == 200 and response.headers["Cache-Control"] == "no-store"
+    assert operations.count("UPDATE") == 1
+    assert len(operations) <= 4, operations
     calendar = response.json()
     assert calendar["month"] == "2024-02" and calendar["undated_total"] == 30
     assert len(calendar["days"]) == 1 and calendar["days"][0]["total"] == 31
     assert calendar["days"][0]["day"] == "2024-02-29"
-    assert len(calendar["days"][0]["items"]) == 2
+    # Les dates et créations identiques doivent être départagées comme dans la liste.
+    assert calendar["days"][0]["items"] == records[:2]
     assert (
         reminder_client.get("/care-reminders/calendar", params={"month": "2024-03"}).json()["days"][
             0
         ]["total"]
         == 23
     )
-    assert (
-        reminder_client.get("/care-reminders/calendar", params={"month": "9999-12"}).json()["days"]
-        == []
+    # Le compteur des règles en attente ne dépend jamais du mois consulté.
+    # Même aux deux bornes, aucune fausse journée ne doit porter ce total.
+    for month in ("0001-01", "9999-12"):
+        with sql_operations(database_engine) as operations:
+            empty = reminder_client.get("/care-reminders/calendar", params={"month": month})
+        assert empty.json() == {"month": month, "days": [], "undated_total": 30}
+        assert len(operations) <= 4, operations
+
+    # Les mêmes filtres doivent restreindre les deux parties de la réponse.
+    params = {"month": "2024-02", "horse_id": reminder_horse}
+    waiting = reminder_client.get(
+        "/care-reminders/calendar", params={**params, "care_type_id": reminder_types["vaccin"]}
     )
-    assert (
-        reminder_client.get("/care-reminders/calendar", params={"month": "0001-01"}).status_code
-        == 200
+    assert waiting.json() == {"month": "2024-02", "days": [], "undated_total": 1}
+    dated = reminder_client.get(
+        "/care-reminders/calendar", params={**params, "care_type_id": reminder_types["marechal"]}
     )
+    assert dated.json() == {**calendar, "undated_total": 0}
+
+
+def test_calendar_limits_previews_per_day_through_the_last_month(
+    reminder_client: TestClient,
+    reminder_horse: str,
+    reminder_types: dict[str, str],
+    database_engine: Engine,
+) -> None:
+    """Conserver les 93 échéances dans les compteurs et ne rendre que 62 aperçus."""
+    now = now_utc()
+    with Session(database_engine) as database:
+        # Trois créations simultanées par date, insérées en ordre décroissant.
+        # Le classement doit repartir de un chaque jour, jusqu'au 31 décembre 9999.
+        database.add_all(
+            CareReminder(
+                horse_id=UUID(reminder_horse),
+                care_type_id=UUID(reminder_types["marechal"]),
+                due_date=date(9999, 12, day),
+                created_at=now,
+                updated_at=now,
+            )
+            for day in range(31, 0, -1)
+            for _ in range(3)
+        )
+        database.commit()
+
+    with sql_operations(database_engine) as operations:
+        result = reminder_client.get("/care-reminders/calendar", params={"month": "9999-12"})
+    assert len(operations) <= 4, operations
+    calendar = result.json()
+    assert calendar["undated_total"] == 0
+    records = reminder_client.get("/care-reminders", params={"limit": 100}).json()["items"]
+    assert len(records) == 93
+    assert calendar["days"] == [
+        {"day": f"9999-12-{day:02d}", "total": 3, "items": records[start : start + 2]}
+        for day, start in enumerate(range(0, 93, 3), start=1)
+    ]
 
 
 def test_reminder_page_and_calendar_validate_boundaries(reminder_client: TestClient) -> None:

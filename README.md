@@ -285,9 +285,13 @@ La consultation des rappels est paginée en SQL : `/care-reminders` retourne
 `{ items, total, offset, limit }`, avec 25 résultats par défaut et 100 au maximum.
 Le calcul de date et les priorités précèdent la pagination. `due_date` filtre
 une journée et `undated=true` les règles sans date. `/care-reminders/calendar`
-résume le seul `month=AAAA-MM` demandé, avec les compteurs complets et deux
-aperçus par jour. Les calculs restent cohérents avec les aperçus Python aux fins
-de mois et aux bornes calendaires ; aucun changement de schéma n'est nécessaire.
+résume le seul `month=AAAA-MM` demandé. Après les contrôles d'accès et de filtres,
+une seule instruction SQL fournit les compteurs complets, au plus deux aperçus par
+jour et le total sans date, y compris pour un mois vide. Elle écarte les rappels
+ponctuels hors du mois avant de réunir les règles et partage le calcul du dernier
+soin entre les rappels spécifiques et hérités. Les calculs restent cohérents avec
+les aperçus Python aux fins de mois et aux bornes calendaires. Cette optimisation
+ne nécessite aucune migration.
 
 ## Démarrage avec Docker
 

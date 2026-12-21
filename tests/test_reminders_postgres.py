@@ -41,6 +41,7 @@ from tests.auth_support import (
     post,
     register_verified,
 )
+from tests.test_private_read_queries import sql_operations
 from tests.test_reminder_pagination import assert_sql_calendar_arithmetic, populate_reminder_pages
 
 pytestmark = [
@@ -93,9 +94,17 @@ def test_reminder_pages_and_calendar_postgres(reminder_pg_engine: Engine) -> Non
             assert first.total == second.total == 84
             assert len(first.items) == len(second.items) == 25
             assert not ({item.id for item in first.items} & {item.id for item in second.items})
-            month = reminder_calendar(database, owner_id, None, None, "2024-02")
+            # Une seule instruction doit produire les deux compteurs sur le
+            # même état de la base, même si le mois ne contient aucune échéance.
+            with sql_operations(reminder_pg_engine) as operations:
+                month = reminder_calendar(database, owner_id, None, None, "2024-02")
+            assert len(operations) == 1, operations
             assert month.undated_total == 30 and len(month.days) == 1
-            assert month.days[0].total == 31 and len(month.days[0].items) == 2
+            assert month.days[0].total == 31 and month.days[0].items == first.items[:2]
+            with sql_operations(reminder_pg_engine) as operations:
+                empty = reminder_calendar(database, owner_id, None, types["vaccin"], "2024-04")
+            assert len(operations) == 1, operations
+            assert empty.days == [] and empty.undated_total == 30
             day = reminder_page(database, owner_id, None, None, 25, 25, date(2024, 2, 29))
             assert day.total == 31 and len(day.items) == 6
         finally:

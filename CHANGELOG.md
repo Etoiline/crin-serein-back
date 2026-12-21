@@ -1,5 +1,6 @@
 # Changelog
 
+- Scan commit history and merges with Gitleaks on pushes and pull requests, failing CI on potential secrets or incomplete scans without logging sensitive details.
 - Exclude keys, database backups and sensitive configuration from Git and Docker builds, and block public snapshots containing tracked files covered by ignore rules.
 - Add a tool to prepare a standalone public snapshot with a GitHub noreply identity, excluding private Git history and checking for personal email addresses.
 - Fetch monthly reminder previews and undated counts in one SQL query, filtering out one-off reminders outside the selected month.

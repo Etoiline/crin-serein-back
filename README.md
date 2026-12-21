@@ -463,6 +463,43 @@ fictifs dans un dossier temporaire et une image vide, sans démarrer de service.
 
 ## Détection de secrets
 
+### Contrôle Gitleaks
+
+À chaque push et pull request, le contrôle **Gitleaks** analyse tous les commits
+accessibles depuis `HEAD`, y compris les fusions. Il peut ainsi repérer un secret
+supprimé entre deux commits. Les branches sans lien avec la révision testée et les
+fichiers locaux non commités restent hors de cette analyse.
+
+La CI utilise [Gitleaks 8.30.1](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1)
+avec ses règles intégrées. Seul le dossier `.git` est monté en lecture seule.
+Les fichiers d'exclusion de la contribution et les commentaires qui demandent
+d'ignorer une ligne ne peuvent donc pas masquer une alerte. La CI ne publie
+aucun rapport ni extrait du code détecté.
+
+Pour examiner la révision concernée depuis la racine d'un clone complet avec
+Docker en mode Linux, lancer cette commande dans PowerShell. Le téléchargement
+initial de l'image précède l'analyse hors réseau.
+
+```powershell
+# L'empreinte doit rester identique à celle du contrôle Gitleaks dans ci.yml.
+$image = 'ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f'
+$gitDir = git rev-parse --absolute-git-dir
+docker run --rm --network=none --read-only `
+  --env GIT_CONFIG_COUNT=1 --env GIT_CONFIG_KEY_0=safe.directory --env GIT_CONFIG_VALUE_0=/repo `
+  --mount "type=bind,source=$gitDir,target=/repo,readonly" `
+  $image git --no-banner --no-color --redact=100 --ignore-gitleaks-allow `
+  --log-opts="--full-history --diff-merges=first-parent HEAD" /repo
+```
+
+Vérifier que le bilan affiche des commits analysés et aucune erreur Git.
+Pour localiser une alerte, ajouter `--verbose` après `git` dans la commande Docker.
+Garder cette sortie locale, car elle peut contenir des métadonnées privées.
+Si un secret réel a été enregistré, [le révoquer ou le renouveler](https://docs.github.com/en/code-security/tutorials/remediate-leaked-secrets/remediating-a-leaked-secret)
+puis traiter les commits concernés avant toute publication. La suppression dans
+un nouveau commit laisse la valeur dans l'historique.
+
+### Identifiants de test et de démonstration
+
 Les mots de passe des comptes fictifs de tests sont générés à chaque processus dans
 `tests/auth_support.py`. Les anciennes valeurs versionnées servaient uniquement aux
 scénarios automatisés.
@@ -542,9 +579,11 @@ Le détail des droits, des secrets et de TLS est documenté dans
 
 ## Vérifications automatiques
 
-Le workflow [backend](.github/workflows/ci.yml) exécute les tests hors PostgreSQL, Ruff
-et Mypy sur chaque push et pull request, avec Python 3.13 et Poetry 2.5.1.
-Un second job construit les images Docker et teste Alembic, les permissions PostgreSQL,
+Le workflow [backend](.github/workflows/ci.yml) lance trois contrôles indépendants
+à chaque push et pull request. [Gitleaks](#contrôle-gitleaks) recherche les secrets
+dans l'historique de la révision. Les tests hors PostgreSQL, Ruff et Mypy utilisent
+Python 3.13 et Poetry 2.5.1.
+Le troisième contrôle construit les images Docker et teste Alembic, les permissions PostgreSQL,
 TLS et les parcours d'authentification simultanés dans une pile jetable. Après
 un premier démarrage et le retour à `0001_initialize_backend` sur la base vide,
 le script charge des données fictives au niveau de `0016_horse_sex_length`.

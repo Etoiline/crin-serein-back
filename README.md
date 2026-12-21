@@ -456,6 +456,45 @@ Le [classement de chaque incident](https://docs.gitguardian.com/internal-reposit
 dans le tableau de bord traite aussi ses occurrences historiques et les prochaines
 occurrences de la même valeur.
 
+## Préparer une copie publique sans adresse personnelle
+
+L'historique privé conserve les adresses des anciens auteurs et des créateurs de
+tags. Garder ce dépôt privé. La préparation se fait dans un **nouveau dossier**
+et laisse les branches, les tags et la configuration distante de la source intacts.
+
+Pour les nouveaux commits du backend, définir `user.name` et `user.email` avec
+`git config --local` dans le dépôt concerné. Utiliser le pseudonyme et
+[l'adresse noreply du compte GitHub](https://docs.github.com/en/account-and-profile/reference/email-addresses-reference).
+Ce réglage concerne uniquement cette copie de travail. Après un nouveau clonage,
+vérifier à nouveau l'identité avant de créer un commit.
+
+Depuis la racine du backend, choisir la branche et le dernier commit à reprendre.
+Le script lit uniquement les fichiers du commit courant. Les modifications en
+cours, même ajoutées à l'index, et les secrets locaux ignorés restent en dehors
+de la copie.
+
+```powershell
+# Contrôler la branche et le contenu déjà enregistré avant la préparation.
+git status --short --branch
+git log -1 --oneline
+
+# Choisir un dossier voisin qui n'existe pas encore. Aucune connexion à GitHub.
+.\.venv\Scripts\python.exe scripts/prepare_public.py ..\crin-serein-back-public
+
+# La copie doit avoir une seule branche main, un seul commit et aucun dépôt distant.
+git -C ..\crin-serein-back-public for-each-ref --format="%(refname)"
+git -C ..\crin-serein-back-public rev-list --all --count
+git -C ..\crin-serein-back-public remote
+```
+
+Le script reprend les fichiers et leurs modes Git sans importer les anciens
+commits. Il refuse notamment les adresses des auteurs et des créateurs de tags
+privés recopiées dans le contenu, les clés privées aux extensions courantes,
+les fichiers `.env` et le dossier `.secrets`. L'exemple `.env.example` est conservé.
+Ces vérifications ciblées complètent la recherche de secrets et la relecture du
+contenu. Avant toute publication, contrôler la copie et utiliser uniquement son
+historique pour le nouveau dépôt distant.
+
 ## Contrôles du backend
 
 ```powershell

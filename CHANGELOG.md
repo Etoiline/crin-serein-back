@@ -1,5 +1,6 @@
 # Changelog
 
+- Add a tool to prepare a standalone public snapshot with a GitHub noreply identity, excluding private Git history and checking for personal email addresses.
 - Fetch monthly reminder previews and undated counts in one SQL query, filtering out one-off reminders outside the selected month.
 - Fetch each private horse photo with a single ownership-filtered query and exclude image data from list counts.
 - Protect new care events and individual reminders from concurrent horse deletion, and require a horse to remain present until general reminder creation commits.

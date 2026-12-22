@@ -221,8 +221,41 @@ def test_invalid_login_does_not_disclose_account(auth_client: TestClient, mailbo
     assert known.json() == unknown.json()
 
 
+def test_explicit_origin_list_excludes_preview(
+    settings: Settings, database_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Une liste explicite limitée au développement reste prioritaire sur les valeurs locales."""
+    # Reproduire une ancienne configuration transmise par Compose. Le navigateur
+    # présente un jeton et un cookie valides. Seule l'origine doit être refusée.
+    monkeypatch.setenv("ALLOWED_WEB_ORIGINS", '["http://127.0.0.1:5174"]')
+    restricted = Settings(_env_file=None, **settings.model_dump(exclude={"allowed_web_origins"}))
+    with TestClient(create_app(restricted, database_engine)) as client:
+        headers = {**csrf_headers(client), "Origin": "http://127.0.0.1:4174"}
+        response = client.post("/auth/logout", json={}, headers=headers)
+        assert response.status_code == 403
+        assert response.json()["error"]["code"] == "csrf_failed"
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost"])
+def test_preview_can_sign_in_and_out_with_csrf(
+    auth_client: TestClient, mailbox: Mailbox, host: str
+) -> None:
+    """Exercer les écritures depuis le port du build avec la vraie garde CSRF."""
+    auth_client.headers["Origin"] = f"http://{host}:4174"
+    register_verified(auth_client, mailbox)
+    assert login(auth_client).status_code == 200
+
+    # Une origine reconnue ne dispense jamais du jeton de la session courante.
+    # Le refus ne doit pas non plus déconnecter le propriétaire du cookie.
+    refused = auth_client.post("/auth/logout", json={})
+    assert refused.status_code == 403
+    assert refused.json()["error"]["code"] == "csrf_failed"
+    assert auth_client.get("/auth/me").status_code == 200
+    assert post(auth_client, "/auth/logout", {}).status_code == 204
+
+
 @pytest.mark.parametrize(
-    "problem", ["missing", "wrong", "origin", "subdomain", "fetch-site", "long-token"]
+    "problem", ["missing", "wrong", "origin", "subdomain", "port", "fetch-site", "long-token"]
 )
 def test_csrf_protects_public_login(auth_client: TestClient, problem: str) -> None:
     """Modifier un seul élément du contexte CSRF pour chaque cas de refus.
@@ -240,6 +273,10 @@ def test_csrf_protects_public_login(auth_client: TestClient, problem: str) -> No
         headers["Origin"] = "https://attacker.example.com"
     elif problem == "subdomain":
         headers["Origin"] = "http://evil.localhost:5174"
+    elif problem == "port":
+        # Le port voisin reste interdit même sur la boucle locale avec un
+        # cookie et un jeton valides. Vite doit conserver son port strict.
+        headers["Origin"] = "http://127.0.0.1:4175"
     elif problem == "fetch-site":
         headers["Sec-Fetch-Site"] = "cross-site"
     else:

@@ -1,5 +1,6 @@
 # Changelog
 
+- Allow local Vite preview forms on port 4174 by default while preserving explicit origin lists and CSRF checks.
 - Fix first-time Linux setup by running initialization as the checkout owner, limiting access to PostgreSQL secrets and checking repeat runs in CI.
 - Run strict pip-audit and Docker context checks on pushes, pull requests and weekly builds, configure Dependabot, and provide branch protection rules for import.
 - Make the API README self-contained with Swagger screenshots, a Docker quick start, and local API, operations and testing guides.

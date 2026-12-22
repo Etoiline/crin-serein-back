@@ -9,11 +9,13 @@ configuration et les erreurs SMTP ont des responsabilités différentes : les pr
 empêchent le démarrage, les secondes restent des refus contrôlés sans fuite de secret.
 """
 
+import json
 import smtplib
 import ssl
 from unittest.mock import patch
 
 import pytest
+from dotenv import dotenv_values
 from pydantic import SecretStr, ValidationError
 
 from crin_serein.auth.email_templates import EmailContent
@@ -21,10 +23,36 @@ from crin_serein.auth.emails import SmtpEmailSender, deliver_email
 from crin_serein.core.config import Settings
 
 
+def test_local_web_defaults_match_env_template() -> None:
+    """Aligner une API lancée sans fichier et le modèle utilisé sur un clone neuf."""
+    # Lire les valeurs déclarées pour ignorer les variables du processus de test.
+    # L'adresse de référence des emails reste stable quel que soit le formulaire.
+    template = dotenv_values(".env.example")
+    origins = [
+        "http://127.0.0.1:5174",
+        "http://localhost:5174",
+        "http://127.0.0.1:4174",
+        "http://localhost:4174",
+    ]
+    assert template["PUBLIC_WEB_URL"] == origins[0]
+    assert Settings.model_fields["public_web_url"].default == origins[0]
+    assert json.loads(template["ALLOWED_WEB_ORIGINS"] or "[]") == origins
+    assert Settings.model_fields["allowed_web_origins"].default == origins
+
+
 @pytest.mark.parametrize(
     "values",
     [
         {"environment": "production"},
+        # La présence d'un domaine HTTPS valide ne doit jamais rendre le port
+        # HTTP de prévisualisation utilisable dans une configuration de production.
+        {
+            "environment": "production",
+            "public_web_url": "https://app.example.com",
+            "allowed_web_origins": ["https://app.example.com", "http://127.0.0.1:4174"],
+            "auth_cookie_secure": True,
+            "account_support_email": "support@crin-serein.fr",
+        },
         {
             "public_web_url": "https://app.example.com",
             "allowed_web_origins": ["https://app.example.com"],

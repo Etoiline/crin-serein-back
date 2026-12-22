@@ -31,13 +31,20 @@ from tests.auth_support import Mailbox
 
 
 @pytest.fixture
-def settings(tmp_path: Path) -> Settings:
+def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Settings:
     """Valider des réglages fictifs avec un fichier temporaire sans certificat réel.
 
     _env_file=None exclut le .env local. Settings exige un chemin de CA existant ;
     le fichier factice suffit car le moteur injecté est SQLite et n'ouvre aucune
     connexion TLS. tmp_path est propre au test et nettoyé par pytest.
     """
+    # Compose peut encore transmettre les origines d'une ancienne installation
+    # même avec _env_file=None. Exercer les valeurs locales du code dans chaque
+    # scénario, puis laisser pytest restaurer l'environnement du processus.
+    # Les tests d'une liste restreinte la fournissent explicitement à Settings.
+    monkeypatch.delenv("PUBLIC_WEB_URL", raising=False)
+    monkeypatch.delenv("ALLOWED_WEB_ORIGINS", raising=False)
+
     # Aucun moteur PostgreSQL n'utilise ce fichier dans les tests HTTP avec SQLite.
     certificate = tmp_path / "test-ca.crt"
     certificate.write_text("test-only-placeholder", encoding="utf-8")

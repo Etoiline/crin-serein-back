@@ -43,11 +43,20 @@ class Settings(BaseSettings):
     postgres_sslmode: Literal["verify-full"] = "verify-full"
     postgres_sslrootcert: Path
 
-    # PUBLIC_WEB_URL donne l'origine des liens email. La garde CSRF compare les
-    # origines autorisées avec leur schéma, leur hôte et leur port.
+    # Les liens email partent d'une adresse fixe, indépendante de l'en-tête
+    # Origin fourni par le navigateur. Les deux serveurs Vite ont chacun leur
+    # port et présentent leur propre origine au contrôle CSRF.
     environment: Literal["development", "production"] = "development"
     public_web_url: str = "http://127.0.0.1:5174"
-    allowed_web_origins: list[str] = ["http://127.0.0.1:5174", "http://localhost:5174"]
+    # Ces valeurs s'appliquent uniquement en l'absence de liste explicite.
+    # Ne jamais ajouter automatiquement les origines locales à une liste fournie.
+    # La validation de production exige HTTPS pour chaque entrée.
+    allowed_web_origins: list[str] = [
+        "http://127.0.0.1:5174",
+        "http://localhost:5174",
+        "http://127.0.0.1:4174",
+        "http://localhost:4174",
+    ]
     auth_cookie_secure: bool = False
     # Configurer une base dédiée pour la démo. Le mode désactive les actions personnelles.
     demo_mode: bool = False

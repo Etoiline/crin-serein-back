@@ -64,6 +64,9 @@ docker compose exec api python -m scripts.bootstrap_admin
 
 Le [guide d’exploitation](docs/exploitation.md) explique les états d’attente, les migrations
 sur une base existante, la configuration des emails et l’arrêt de la pile.
+Pour tester le build web avec `pnpm preview`, l’API locale accepte aussi les
+formulaires sur le port `4174`. Sur une installation existante, vérifier les
+[origines autorisées et la destination des liens email](docs/exploitation.md#prévisualisation-du-web).
 Pour une instance fictive partagée, suivre le [guide Railway](docs/exploitation.md#démonstration-railway).
 
 ## Fonctionnalités

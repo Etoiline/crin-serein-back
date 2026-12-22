@@ -1,5 +1,6 @@
 # Changelog
 
+- Fix first-time Linux setup by running initialization as the checkout owner, limiting access to PostgreSQL secrets and checking repeat runs in CI.
 - Run strict pip-audit and Docker context checks on pushes, pull requests and weekly builds, configure Dependabot, and provide branch protection rules for import.
 - Make the API README self-contained with Swagger screenshots, a Docker quick start, and local API, operations and testing guides.
 - Add an interactive first administrator setup and require published terms and configured email before issuing registration links.

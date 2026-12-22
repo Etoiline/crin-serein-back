@@ -68,6 +68,10 @@ python scripts/verify_ci.py
 Docker doit utiliser des conteneurs Linux avec Compose 2.24.4 ou supérieur. Le script
 retire les ports et montages de sources avec [compose.ci.yaml](../compose.ci.yaml), vérifie
 l'isolation avant toute création, puis nettoie les seules ressources du projet temporaire.
+Il lance deux fois `init-local` avec les mêmes réglages que le démarrage rapide.
+Il vérifie la conservation des secrets et, sous Linux, leur propriétaire et
+leurs [permissions](exploitation.md#permissions-sous-linux). Le démarrage réel
+de PostgreSQL, des migrations et de l’API vérifie ensuite la lecture des montages.
 Il arrête l'API temporaire avant les retours Alembic. Les témoins historiques de
 `tests/migration_fixtures.py` sont comparés aux lignes du schéma réel par
 `tests/populated_migrations.py`, avec le rôle API limité.

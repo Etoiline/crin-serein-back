@@ -17,6 +17,11 @@ Installer Docker avec les conteneurs Linux et Docker Compose **2.24.4 ou plus r�
 Depuis la racine de ce dépôt, ces commandes suffisent pour essayer l’API sans interface web
 ni installation de Python sur la machine.
 
+Sous Linux, cloner le dépôt avec le compte qui lancera Compose. `init-local`
+reprend automatiquement le propriétaire du dossier. Avec un accès au moteur Docker,
+aucun `sudo` ni réglage manuel des [permissions des secrets](docs/exploitation.md#permissions-sous-linux)
+n’est nécessaire sur une copie neuve.
+
 ```powershell
 # Générer les mots de passe et les certificats dans .secrets/ sur une copie neuve.
 # L’outil réécrit .env à partir du modèle et conserve les secrets existants.

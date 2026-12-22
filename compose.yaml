@@ -230,7 +230,28 @@ services:
     build:
       context: .
       target: development
-    command: ["python", "scripts/initialize_local.py", "--directory", "/workspace"]
+    # Un clone Linux appartient généralement à un autre UID que celui de l'API.
+    # Seul le lanceur démarre avec l'UID 0 pour prendre celui du dossier monté.
+    # Le groupe 10001 est celui de l'image Python. Aucun droit de contourner
+    # les permissions des fichiers ou de changer leur propriétaire n'est accordé.
+    user: "0:10001"
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETPCAP]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    # Les doubles dollars réservent les substitutions au shell du conteneur.
+    # Retirer toutes les capacités avant d'exécuter Python, y compris si Docker
+    # présente le propriétaire du montage comme UID 0. Le script vient de
+    # l'image et le mode isolé ignore les modules du répertoire de travail.
+    entrypoint:
+      - /bin/sh
+      - -eu
+      - -c
+      - |
+        owner=$$(stat -c %u /workspace)
+        exec setpriv --reuid "$$owner" --bounding-set=-all --no-new-privs "$$@"
+      - init-local
+    command: ["python", "-IB", "scripts/initialize_local.py", "--directory", "/workspace", "--compose"]
     volumes:
       - .:/workspace
     network_mode: none

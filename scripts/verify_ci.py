@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -80,6 +81,42 @@ def check_isolation(model: dict[str, Any], workspace: Path, project: str) -> Non
             raise ValueError("Un secret provient d'un répertoire extérieur à la copie CI")
     if not model["networks"]["database"].get("internal"):
         raise ValueError("Le réseau PostgreSQL doit rester interne")
+
+
+def check_local_files(workspace: Path) -> dict[str, bytes]:
+    """Vérifier le résultat du démarrage rapide sans corriger les permissions à sa place.
+
+    Ce contrôle reste indépendant du générateur et de ses dépendances Python.
+    Les valeurs ne sortent pas du processus. Une seconde exécution doit retrouver
+    les mêmes secrets, y compris les clés TLS qui identifient la base existante.
+    """
+    directory = workspace / ".secrets"
+    expected = {
+        "postgres_admin_password": 0o640,
+        "postgres_migration_password": 0o640,
+        "postgres_app_password": 0o640,
+        "postgres_ca.crt": 0o640,
+        "postgres_ca.key": 0o600,
+        "postgres_server.crt": 0o600,
+        "postgres_server.key": 0o600,
+    }
+    if directory.is_symlink() or {path.name for path in directory.iterdir()} != expected.keys():
+        raise ValueError("Jeu de secrets inattendu dans la copie CI")
+
+    files = {directory / name: mode for name, mode in expected.items()}
+    files[workspace / ".env"] = 0o600
+    for path, mode in [(directory, 0o700), *files.items()]:
+        info = path.lstat()
+        if path != directory and (not stat.S_ISREG(info.st_mode) or not info.st_size):
+            raise ValueError(f"Fichier local absent, vide ou non ordinaire : {path.name}")
+        # Docker Desktop traduit les permissions de l'hôte. Sur le runner Linux,
+        # exiger les modes réels et l'UID du clone. Le démarrage des services
+        # ci-dessous vérifie la lecture effective des fichiers montés par groupe.
+        if sys.platform == "linux" and (
+            info.st_uid != workspace.stat().st_uid or stat.S_IMODE(info.st_mode) != mode
+        ):
+            raise ValueError(f"Propriétaire ou mode incorrect pour {path.name}")
+    return {name: (directory / name).read_bytes() for name in expected}
 
 
 def interrupt(_number: int, _frame: FrameType | None) -> None:
@@ -220,22 +257,15 @@ def main() -> int:
                 env=environment,
                 check=True,
             )
-            # Conserver l'UID hôte pour le nettoyage, avec le groupe 10001 des services Python.
-            if sys.platform == "win32":
-                user = 10001
-            else:
-                user = os.getuid()
-            subprocess.run(
-                [*command, "run", "--rm", "--no-deps", "--user", f"{user}:10001", "init-local"],
-                env=environment,
-                check=True,
-            )
-            if os.name == "posix":
-                secrets = workspace / ".secrets"
-                secrets.chmod(0o750)
-                for secret in secrets.iterdir():
-                    # La clé de l'autorité ne sert à aucun service et reste privée à l'hôte.
-                    secret.chmod(0o600 if secret.name == "postgres_ca.key" else 0o640)
+            # Reproduire la commande du README sans imposer d'UID ni retoucher
+            # les droits depuis l'hôte. Un tel ajustement masquerait un échec
+            # pour un contributeur dont le clone appartient à un autre compte.
+            initialize = [*command, "run", "--rm", "--no-deps", "init-local"]
+            subprocess.run(initialize, env=environment, check=True)
+            initial = check_local_files(workspace)
+            subprocess.run(initialize, env=environment, check=True)
+            if check_local_files(workspace) != initial:
+                raise ValueError("La relance de l'initialisation a modifié les secrets PostgreSQL")
             subprocess.run(
                 [*command, "up", "--detach", "--wait", "--wait-timeout", "120", "api"],
                 env=environment,

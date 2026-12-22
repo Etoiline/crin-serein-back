@@ -2,21 +2,36 @@
 
 L'initialisation prépare .env et les fichiers de .secrets avec des valeurs propres à la
 machine. Une relance doit préserver les identifiants déjà utilisés par un volume
-existant ; générer les fichiers n'applique pas les migrations de la base.
+existant. Sous Compose, seuls les fichiers lus par les services Python reçoivent
+un droit de lecture pour leur groupe. L'outil ne lance aucune migration.
 """
 
 import argparse
 import ipaddress
 import os
 import secrets
+import stat
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from dotenv import dotenv_values
+
+# Compose monte chaque fichier séparément dans /run/secrets. Le rôle de préparation
+# SQL lit les trois mots de passe. L'API et les migrations ne reçoivent que le leur
+# et le certificat public de confiance. La clé de l'autorité reste sur l'hôte.
+PYTHON_SECRETS = (
+    "postgres_admin_password",
+    "postgres_migration_password",
+    "postgres_app_password",
+    "postgres_ca.crt",
+)
+PRIVATE_TLS_FILES = ("postgres_ca.key", "postgres_server.key", "postgres_server.crt")
 
 
 def write_private_file(path: Path, content: bytes) -> None:
@@ -109,13 +124,53 @@ def create_local_certificates(directory: Path) -> None:
         write_private_file(path, certificate.public_bytes(serialization.Encoding.PEM))
 
 
-def initialize(directory: Path) -> None:
-    """Reprendre le compte administrateur existant et produire un .env sans mots de passe."""
+def configure_compose_permissions(directory: Path) -> None:
+    """Partager les seuls fichiers nécessaires, sans ouvrir le dossier aux autres comptes.
+
+    Le lanceur a déjà adopté l'UID du propriétaire du clone et conservé le groupe
+    des services. Docker monte les fichiers directement, le groupe n'a donc pas
+    besoin de traverser .secrets sur l'hôte. Le serveur PostgreSQL copie sa clé
+    et son certificat au démarrage avant de changer d'utilisateur.
+    """
+    if sys.platform == "win32":
+        raise RuntimeError("Le mode --compose s'exécute dans le conteneur Linux init-local")
+    directory.chmod(0o700)
+    for name in (*PYTHON_SECRETS, *PRIVATE_TLS_FILES):
+        # Travailler sur le même descripteur du contrôle jusqu'au changement de
+        # droits. Un lien ne doit jamais étendre la portée de l'opération à un
+        # autre fichier. Ne pas parcourir les secrets SMTP ou Railway voisins.
+        descriptor = os.open(directory / name, os.O_RDONLY | os.O_NOFOLLOW)
+        try:
+            info = os.fstat(descriptor)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise ValueError(f"Fichier de secret local non valide : {name}")
+            shared = name in PYTHON_SECRETS
+            if shared and info.st_gid != os.getgid():
+                # Une première génération sur l'hôte ou un dossier avec le bit
+                # setgid peut avoir transmis un autre groupe. Le propriétaire
+                # peut choisir son propre groupe sans privilège de changement d'UID.
+                os.fchown(descriptor, -1, os.getgid())
+            os.fchmod(descriptor, 0o640 if shared else 0o600)
+        finally:
+            os.close(descriptor)
+
+
+def initialize(directory: Path, *, compose: bool = False) -> None:
+    """Préserver les identifiants existants et préparer les fichiers de démarrage."""
     directory = directory.resolve()
-    environment = dotenv_values(directory / ".env")
-    template = (directory / ".env.example").read_text(encoding="utf-8")
+    env_file = directory / ".env"
     secret_directory = directory / ".secrets"
+    if env_file.is_symlink() or secret_directory.is_symlink():
+        raise ValueError("La configuration locale et le dossier de secrets doivent être sans lien")
+    environment = dotenv_values(env_file)
+    template = (directory / ".env.example").read_text(encoding="utf-8")
     secret_directory.mkdir(mode=0o700, exist_ok=True)
+    # Contrôler les chemins existants avant de lire un mot de passe ou de créer
+    # un certificat manquant. Les secrets fournis par d'autres services sont ignorés.
+    for filename in (*PYTHON_SECRETS, *PRIVATE_TLS_FILES):
+        candidate = secret_directory / filename
+        if candidate.is_symlink() or (candidate.exists() and not candidate.is_file()):
+            raise ValueError(f"Fichier de secret local non valide : {filename}")
     admin_user = environment.get("POSTGRES_ADMIN_USER")
     if not admin_user:
         # L'ancien POSTGRES_USER était administrateur : conserver sa connexion et les données.
@@ -132,6 +187,8 @@ def initialize(directory: Path) -> None:
         )
         write_private_file(path, (password + "\n").encode("utf-8"))
     create_local_certificates(secret_directory)
+    if compose:
+        configure_compose_permissions(secret_directory)
 
     overrides = {
         key: value
@@ -151,16 +208,27 @@ def initialize(directory: Path) -> None:
             value = overrides.get(key) or value
             line = f"{key}={value}"
         lines.append(line)
-    # Remplacer uniquement la configuration, une fois les secrets générés et vérifiés.
-    (directory / ".env").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    # Un fichier temporaire privé dans le même dossier permet de remplacer .env
+    # en une fois. En cas d'échec, la configuration précédente reste utilisable.
+    with NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=directory, prefix=".env.", delete_on_close=False
+    ) as output:
+        output.write("\n".join(lines) + "\n")
+        output.close()
+        Path(output.name).replace(env_file)
 
 
 def main() -> None:
     """Lancer la préparation explicite de l'environnement de développement."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, default=Path.cwd())
+    parser.add_argument(
+        "--compose",
+        action="store_true",
+        help="Autoriser le groupe du conteneur à lire les fichiers PostgreSQL qui lui sont montés.",
+    )
     arguments = parser.parse_args()
-    initialize(arguments.directory)
+    initialize(arguments.directory, compose=arguments.compose)
     print("Configuration locale et secrets prêts ; aucun mot de passe affiché.")
 
 

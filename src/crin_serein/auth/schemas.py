@@ -62,6 +62,12 @@ class EmailInput(AuthInput):
         return value.casefold()
 
 
+class RegistrationStatus(BaseModel):
+    """Expliquer l'accès au formulaire sans exposer de compte ni de réglage SMTP."""
+
+    status: Literal["open", "terms_unavailable", "email_unavailable"]
+
+
 class RegisterInput(EmailInput):
     """Commencer l'inscription avec l'email et un nom d'affichage facultatif.
 

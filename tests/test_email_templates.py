@@ -25,7 +25,7 @@ from crin_serein.auth.email_templates import EmailAction, EmailContent, render_e
 from crin_serein.auth.emails import SmtpEmailSender
 from crin_serein.core.config import Settings
 from crin_serein.main import create_app
-from tests.auth_support import post
+from tests.auth_support import ensure_test_terms, post
 
 
 class EmailMarkup(HTMLParser):
@@ -106,6 +106,7 @@ def test_registration_delivers_text_html_and_inline_logo(
             headers={"Origin": settings.public_web_url},
         ) as client,
     ):
+        ensure_test_terms(client)
         response = post(client, "/auth/register", {"email": "presentation@example.com"})
     assert response.status_code == 202
     assert set(response.json()) == {"message"}

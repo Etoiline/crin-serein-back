@@ -41,6 +41,9 @@ services:
   database-tests:
     image: ${COMPOSE_PROJECT_NAME}-development:ci
     environment:
+      # L'essai de création d'un premier administrateur exige une base sans
+      # utilisateurs vérifiés. Seule la pile temporaire de CI l'active.
+      CRIN_CI_FIRST_ADMIN: "1"
       # Les scénarios dédiés appellent la maintenance explicitement. Les autres
       # applications de test gardent des transactions et résultats déterministes.
       RATE_LIMIT_CLEANUP_ENABLED: "false"

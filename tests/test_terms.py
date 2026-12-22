@@ -14,8 +14,11 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from crin_serein.auth.models import AccountToken, User
-from crin_serein.auth.security import now_utc, password_hasher
+from crin_serein.auth.security import now_utc
+from crin_serein.auth.services import issue_token
+from crin_serein.core.config import Settings
 from crin_serein.terms.models import TermsAcceptance
+from scripts.bootstrap_admin import bootstrap_admin
 from tests.auth_support import (
     PASSWORD,
     Mailbox,
@@ -27,21 +30,9 @@ from tests.auth_support import (
 
 
 @pytest.fixture
-def terms_admin(auth_client: TestClient, database_engine: Engine) -> TestClient:
-    """Créer un administrateur existant pour tester l'amorçage sans CGU déjà publiées."""
-    now = now_utc()
-    with Session(database_engine) as database:
-        database.add(
-            User(
-                email="laura@example.com",
-                role="admin",
-                is_active=True,
-                password_hash=password_hasher.hash(PASSWORD),
-                email_verified_at=now,
-                created_at=now,
-            )
-        )
-        database.commit()
+def terms_admin(auth_client: TestClient, database_engine: Engine, settings: Settings) -> TestClient:
+    """Partir d'une base vide avec la même création administrative qu'en exploitation."""
+    bootstrap_admin(database_engine, settings, "laura@example.com", PASSWORD)
     assert login(auth_client).status_code == 200
     return auth_client
 
@@ -82,10 +73,12 @@ def test_bootstrap_publication_and_published_immutability(terms_admin: TestClien
     """Masquer les brouillons au public et forcer un premier accord même si la case est décochée."""
     assert terms_admin.get("/terms/current").json() is None
     created = draft(terms_admin, important=False)
+    assert terms_admin.get("/auth/registration-status").json() == {"status": "terms_unavailable"}
     assert terms_admin.get(f"/terms/{created['id']}").status_code == 404
     saved = post(terms_admin, f"/admin/terms/{created['id']}/publish", {"revision": 999})
     assert saved.status_code == 409
     published = publish(terms_admin, created)
+    assert terms_admin.get("/auth/registration-status").json() == {"status": "open"}
     assert published["requires_acceptance"] is True
     assert published["publication_number"] == 1
     assert terms_admin.get("/terms/current").json() == published
@@ -251,16 +244,27 @@ def test_admin_permissions_csrf_duplicates_and_draft_conflicts(
 
 
 def test_no_published_terms_cannot_confirm_account(
-    terms_admin: TestClient, mailbox: Mailbox
+    terms_admin: TestClient, mailbox: Mailbox, database_engine: Engine
 ) -> None:
-    """Garder un refus explicite plutôt que fabriquer une acceptation sans texte publié."""
+    """Préserver les liens émis avant la mise à jour sans en délivrer de nouveaux."""
     draft(terms_admin)
     assert post(terms_admin, "/auth/logout", {}).status_code == 204
-    assert post(terms_admin, "/auth/register", {"email": "attente@example.com"}).status_code == 202
+    # Une ancienne version autorisait l'inscription avant le premier texte.
+    # Reconstituer uniquement cet état historique pour exercer la confirmation.
+    with Session(database_engine) as database, database.begin():
+        pending = User(email="attente@example.com", created_at=now_utc())
+        database.add(pending)
+        database.flush()
+        token = issue_token(database, pending, "verify_email", 3600, now_utc())
+    for path in ("/auth/register", "/auth/email-verification/request"):
+        refused = post(terms_admin, path, {"email": "attente@example.com"})
+        assert refused.status_code == 503
+        assert refused.json()["error"]["code"] == "terms_unavailable"
+    assert mailbox.messages == []
     response = terms_admin.post(
         "/auth/email-verification/confirm",
         json={
-            "token": mailbox.token(),
+            "token": token,
             "password": PASSWORD,
             "terms_version_id": str(uuid4()),
             "accepted": True,
@@ -269,3 +273,5 @@ def test_no_published_terms_cannot_confirm_account(
     )
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "terms_unavailable"
+    with Session(database_engine) as database:
+        assert database.scalars(select(AccountToken.used_at)).all() == [None]

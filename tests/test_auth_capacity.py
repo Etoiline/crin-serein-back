@@ -28,7 +28,15 @@ from crin_serein.auth.services import limit_ip
 from crin_serein.core.config import Settings
 from crin_serein.db.base import Base
 from crin_serein.main import create_app
-from tests.auth_support import PASSWORD, Mailbox, csrf_headers, login, post, register_verified
+from tests.auth_support import (
+    PASSWORD,
+    Mailbox,
+    csrf_headers,
+    ensure_test_terms,
+    login,
+    post,
+    register_verified,
+)
 
 
 def test_login_quotas_progress_when_request_pool_is_full(
@@ -194,6 +202,7 @@ def test_busy_password_creation_does_not_consume_the_email_link(
 ) -> None:
     """Le refus temporaire annule aussi la consommation préparée du lien personnel."""
     if purpose == "verify_email":
+        ensure_test_terms(auth_client)
         assert (
             post(auth_client, "/auth/register", {"email": "laura@example.com"}).status_code == 202
         )

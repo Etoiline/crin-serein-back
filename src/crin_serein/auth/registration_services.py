@@ -6,7 +6,7 @@ la preuve d'adresse, le mot de passe, l'accord CGU et la révocation des anciens
 """
 
 from fastapi import BackgroundTasks, Request
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
@@ -14,12 +14,13 @@ from sqlalchemy.orm import Session
 from crin_serein.auth.models import User
 from crin_serein.auth.notifications import (
     EMAIL_MESSAGE,
+    email_transport_enabled,
     existing_account_email,
     queue_email,
     require_email_transport,
     verification_email,
 )
-from crin_serein.auth.schemas import EmailInput, MessageView, RegisterInput
+from crin_serein.auth.schemas import EmailInput, MessageView, RegisterInput, RegistrationStatus
 from crin_serein.auth.security import hash_password, now_utc, validate_new_password
 from crin_serein.auth.services import (
     auth_error,
@@ -31,8 +32,37 @@ from crin_serein.auth.services import (
 )
 from crin_serein.core.config import Settings
 from crin_serein.db.session import get_rate_limit_engine
+from crin_serein.terms.models import TermsVersion
 from crin_serein.terms.schemas import RegistrationConfirmationInput
 from crin_serein.terms.services import record_acceptance
+
+
+def has_published_terms(database: Session) -> bool:
+    """Tester la présence d'une publication sans charger le texte ni accepter un brouillon."""
+    return bool(database.scalar(select(exists().where(TermsVersion.published_at.is_not(None)))))
+
+
+def registration_status(
+    request: Request, database: Session, settings: Settings
+) -> RegistrationStatus:
+    """Informer le visiteur avant toute saisie, sans tester de destinataire ni envoyer d'email."""
+    if not has_published_terms(database):
+        return RegistrationStatus(status="terms_unavailable")
+    if not email_transport_enabled(request, settings):
+        return RegistrationStatus(status="email_unavailable")
+    return RegistrationStatus(status="open")
+
+
+def require_registration_open(request: Request, database: Session, settings: Settings) -> None:
+    """Recontrôler chaque demande même si le navigateur a déjà affiché le formulaire.
+
+    Le quota IP protège aussi les refus. La vérification précède le compteur lié
+    à l'adresse, l'insertion du compte, la création du lien et l'envoi du message.
+    La récupération du mot de passe des comptes existants reste indépendante.
+    """
+    if not has_published_terms(database):
+        raise auth_error(503, "terms_unavailable", "Les CGU ne sont pas encore disponibles.")
+    require_email_transport(request, settings)
 
 
 def register_account(
@@ -45,7 +75,7 @@ def register_account(
     """Préparer le compte ou son information de doublon, puis planifier l'email après commit."""
     now = now_utc()
     limit_ip(request, "register", 10, 3600, now)
-    require_email_transport(request, settings)
+    require_registration_open(request, database, settings)
     allowed = rate_allowed(
         get_rate_limit_engine(request), "verification:email", payload.email, 3, 3600, now
     )
@@ -93,7 +123,7 @@ def request_verification(
     """Réémettre une preuve si le compte et les quotas le permettent, avec un résultat générique."""
     now = now_utc()
     limit_ip(request, "verification", 10, 3600, now)
-    require_email_transport(request, settings)
+    require_registration_open(request, database, settings)
     allowed = rate_allowed(
         get_rate_limit_engine(request), "verification:email", payload.email, 3, 3600, now
     )

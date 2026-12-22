@@ -60,14 +60,19 @@ def verification_email(settings: Settings, raw: str) -> EmailContent:
     )
 
 
-def require_email_transport(request: Request, settings: Settings) -> None:
-    """Refuser le parcours avant mutation lorsque l'email ne peut pas être utilisé.
+def email_transport_enabled(request: Request, settings: Settings) -> bool:
+    """Partager la disponibilité configurée entre l'écran initial et les demandes de lien.
 
     Le refus est indépendant de l'existence du compte. Les tests peuvent injecter
     leur propre boîte même en mode disabled ; cette exception concerne seulement
     une injection explicite à la création de l'application.
     """
-    if settings.email_mode == "disabled" and not request.app.state.email_sender_injected:
+    return settings.email_mode != "disabled" or bool(request.app.state.email_sender_injected)
+
+
+def require_email_transport(request: Request, settings: Settings) -> None:
+    """Refuser un envoi désactivé avant de modifier le compte ou ses preuves."""
+    if not email_transport_enabled(request, settings):
         raise auth_error(
             503, "email_unavailable", "Le service email est momentanément indisponible."
         )

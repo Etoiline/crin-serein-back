@@ -17,6 +17,7 @@ from crin_serein.auth.schemas import (
     LoginInput,
     MessageView,
     RegisterInput,
+    RegistrationStatus,
     SetPasswordInput,
 )
 from crin_serein.auth.services import auth_view
@@ -41,6 +42,18 @@ def csrf(
     est créé. Aucun compte, aucune identité et aucun accès privé ne sont accordés.
     """
     return session_services.prepare_csrf(request, response, database, settings)
+
+
+@router.get("/registration-status", response_model=RegistrationStatus)
+def read_registration_status(
+    request: Request, database: Database, settings: AuthSettings
+) -> RegistrationStatus:
+    """Vérifier les prérequis publics avant de demander une adresse au visiteur.
+
+    Cette lecture ne crée pas de session et ne réserve aucun droit à s'inscrire.
+    Les deux demandes de lien vérifient à nouveau les conditions côté serveur.
+    """
+    return registration_services.registration_status(request, database, settings)
 
 
 @router.post("/register", response_model=MessageView, status_code=202)

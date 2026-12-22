@@ -114,17 +114,21 @@ def post(client: TestClient, path: str, payload: dict[str, Any]) -> Any:
     # Les anciens scénarios de compte représentent désormais une case CGU cochée.
     # Les tests d'absence/refus utilisent client.post pour ne pas ajouter cet accord.
     if path == "/auth/email-verification/confirm" and "terms_version_id" not in payload:
-        payload = {**payload, **verification_agreement(client)}
+        current = client.get("/terms/current").json()
+        assert current is not None, "Publier les CGU avant la demande de lien du scénario."
+        payload = {**payload, "terms_version_id": current["id"], "accepted": True}
     return client.post(path, json=payload, headers=csrf_headers(client))
 
 
-def verification_agreement(client: TestClient) -> dict[str, Any]:
-    """Lire les CGU du scénario ; fournir un texte fictif uniquement dans sa base de test.
+def ensure_test_terms(client: TestClient) -> None:
+    """Préparer une publication fictive avant les scénarios d'inscription ouverte.
 
-    Les scénarios PostgreSQL s'exécutent dans la pile jetable verify_ci.py. Aucun
-    contenu légal n'est ajouté par les migrations ni par les parcours de production.
+    Seuls les scénarios qui ont besoin d'un texte l'installent. Le client HTTP
+    brut et la demande de lien laissent donc une base neuve réellement vide.
     """
-    current = client.get("/terms/current").json()
+    response = client.get("/terms/current")
+    assert response.status_code == 200
+    current = response.json()
     if current is None:
         assert isinstance(client.app, FastAPI)
         now = now_utc()
@@ -147,8 +151,6 @@ def verification_agreement(client: TestClient) -> dict[str, Any]:
                 )
             )
             database.commit()
-        current = client.get("/terms/current").json()
-    return {"terms_version_id": current["id"], "accepted": True}
 
 
 def register_verified(
@@ -160,6 +162,7 @@ def register_verified(
     final. Cette aide n'ouvre pas de session authentifiée : login reste une étape
     distincte, conformément au parcours utilisé par l'application.
     """
+    ensure_test_terms(client)
     assert (
         post(
             client,

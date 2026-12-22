@@ -27,6 +27,7 @@ from tests.auth_support import (
     PASSWORD,
     Mailbox,
     csrf_headers,
+    ensure_test_terms,
     login,
     post,
     register_verified,
@@ -102,6 +103,7 @@ def test_email_is_required_before_login_and_duplicate_never_overwrites(
     finale. Une nouvelle inscription après activation ne doit ni effacer cette
     empreinte ni remettre le compte en attente.
     """
+    ensure_test_terms(auth_client)
     payload = {"email": "Laura@EXAMPLE.com", "display_name": "Laura"}
     first = post(auth_client, "/auth/register", payload)
     token = mailbox.token()
@@ -176,6 +178,7 @@ def test_legacy_pending_password_cannot_be_used_before_verification(
     à cette ancienne empreinte doit échouer comme une adresse inconnue ; seul le lien
     permet de choisir le mot de passe final et de vérifier le compte.
     """
+    ensure_test_terms(auth_client)
     assert post(auth_client, "/auth/register", {"email": "laura@example.com"}).status_code == 202
     token = mailbox.token()
     with Session(database_engine) as database:
@@ -435,6 +438,7 @@ def test_links_expire_have_separate_purposes_and_do_not_mutate_on_get(
     Son premier usage réussit, le second échoue. Un lien de récupération expiré
     est ensuite refusé sans remplacer le mot de passe déjà en service.
     """
+    ensure_test_terms(auth_client)
     post(auth_client, "/auth/register", {"email": "laura@example.com"})
     token = mailbox.token()
     assert (
@@ -488,6 +492,7 @@ def test_password_policy_and_validation_never_echo_secrets(
     Tous retournent l'enveloppe publique et no-store sans la saisie ; une correction
     doit pouvoir réutiliser le même lien, y compris après un refus lié à l'email.
     """
+    ensure_test_terms(auth_client)
     post(auth_client, "/auth/register", {"email": "laura@example.com"})
     token = mailbox.token()
     response = post(
@@ -530,4 +535,7 @@ def test_disabled_account_and_missing_transport_are_refused(
     with TestClient(
         create_app(settings, database_engine), headers={"Origin": settings.public_web_url}
     ) as disabled:
-        assert post(disabled, "/auth/register", {"email": "new@example.com"}).status_code == 503
+        assert disabled.get("/auth/registration-status").json() == {"status": "email_unavailable"}
+        response = post(disabled, "/auth/register", {"email": "new@example.com"})
+        assert response.status_code == 503
+        assert response.json()["error"]["code"] == "email_unavailable"

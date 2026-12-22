@@ -61,6 +61,10 @@ modification métier et les lectures restent accessibles.
 
 ## Administration des comptes
 
+Pour une base neuve, suivre [la première installation](#première-installation-hors-démo).
+La création du premier administrateur est réservée à l'exploitant dans le terminal.
+Une inscription web crée toujours un compte ordinaire.
+
 La première [administration des comptes](../crin-serein-doc/administration.md)
 est validée le 16 octobre 2026 avec les rôles `admin` et `user`, `user` par défaut, et la liste
 paginée `GET /admin/users` réservée aux administrateurs. `0011_user_roles` ajoute
@@ -77,9 +81,9 @@ Cette extension est validée par l'utilisateur le 16 octobre 2026.
 
 La [gestion des CGU](../crin-serein-doc/cgu.md) ajoute les versions et brouillons
 administratifs, l'accord atomique à la confirmation du compte et les nouvelles
-acceptations après un changement important. Appliquer `0012_terms_versions`
-avant le démarrage du nouveau backend, puis publier le texte initial depuis
-l'admin existant. Aucun texte légal ni accord des anciens comptes n'est inventé.
+acceptations après un changement important. Une fois les migrations appliquées,
+l'administrateur publie explicitement le texte initial. Aucun texte ni accord
+n'est créé automatiquement lors de l'installation.
 
 La mise en œuvre est validée le 17 octobre 2026. Les documents juridiques restent
 des brouillons ; les contrôles d'ouverture des inscriptions et la suite sont
@@ -356,6 +360,41 @@ docker compose -f compose.yaml -f compose.mail-local.yaml run --rm --no-deps mig
 
 Le [guide des soins](../crin-serein-doc/guides/tester-soins.md#soins-indisponibles-en-local)
 décrit le diagnostic si les chevaux fonctionnent mais que les soins sont indisponibles.
+
+### Première installation hors démo
+
+Une fois l'API démarrée et les migrations appliquées, exécuter cette commande
+depuis la racine du backend dans un terminal interactif.
+
+```powershell
+# Conserver le terminal interactif pour la saisie masquée. Ne pas ajouter -T.
+docker compose exec api python -m scripts.bootstrap_admin
+```
+
+1. Saisir une adresse libre dont vous avez vérifié la maîtrise, puis confirmer
+   avec `OUI`. Cette attestation de l'exploitant remplace la vérification par
+   email pour ce seul compte. Saisir deux fois le mot de passe de 15 à 128
+   caractères. La commande crée un administrateur actif sans ouvrir de session.
+2. Démarrer le frontend avec `pnpm dev`, puis se connecter sur
+   <http://127.0.0.1:5174/connexion>. Ouvrir **Administration → CGU**, créer une
+   version, la relire et la publier. Un brouillon seul garde les inscriptions
+   fermées. L'administrateur doit lui aussi accepter les CGU publiées.
+3. Pour tester les inscriptions en local, activer
+   [Mailpit](#authentification-validée). Vérifier dans un navigateur déconnecté
+   que <http://127.0.0.1:8001/auth/registration-status> renvoie
+   `{"status":"open"}` et que la demande de lien fonctionne.
+
+La commande refuse la démo, une adresse déjà occupée et toute base contenant
+déjà un administrateur ou un compte vérifié. Les anciennes demandes sans
+confirmation restent intactes. Utiliser une autre adresse libre si nécessaire.
+Pour attribuer un rôle à un compte déjà vérifié, voir
+[Administration des comptes](#administration-des-comptes).
+
+L'API vérifie à nouveau les conditions à chaque inscription et renvoi de lien.
+Sans CGU publiées (`terms_unavailable`) ou sans transport email configuré
+(`email_unavailable`), elle répond `503` avant toute création de compte ou de lien.
+L'état `open` indique ces deux prérequis techniques. Il ne garantit ni la remise
+effective des messages ni la finalisation des autres documents d'information.
 
 ## Export et suppression du compte
 

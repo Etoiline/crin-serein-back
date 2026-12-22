@@ -26,5 +26,5 @@ AUTH_RESPONSES: dict[int | str, dict[str, Any]] = {
             "Retry-After": {"schema": {"type": "integer"}, "description": "Délai en secondes"}
         },
     },
-    503: {"model": ErrorView, "description": "Service ou transport email indisponible"},
+    503: {"model": ErrorView, "description": "CGU, service ou transport email indisponible"},
 }

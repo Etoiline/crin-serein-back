@@ -1,0 +1,80 @@
+# Ce formulaire recueille les bugs fonctionnels publics du backend.
+# Le signalement privé suit SECURITY.md et utilise VULNERABILITY_REPORT.yml.
+# Garder l’avertissement avant le premier champ pour éviter la copie de données
+# sensibles dès la description du problème.
+name: Signaler un bug de l’API
+description: Décrire un problème reproductible de l’API, des migrations ou de l’installation.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Cette issue sera publique.** Si vous soupçonnez une faille, quittez ce formulaire
+        et suivez `SECURITY.md` à la racine du dépôt pour la signaler en privé.
+
+        Cherchez une issue similaire avant de continuer. Utilisez des exemples fictifs.
+        Ne joignez aucun fichier de configuration, export SQL, cookie, jeton, journal brut
+        ni donnée personnelle. Masquez aussi les identifiants dans les URL.
+
+  # Une personne qui appelle une API déjà déployée peut ignorer la version exacte
+  # ou le mode de démarrage. Ces précisions restent facultatives.
+  - type: input
+    id: version
+    attributes:
+      label: Version de l’API ou commit
+      description: Indiquez la version affichée dans `/docs` ou le résultat de `git rev-parse --short HEAD` dans le clone concerné.
+
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Mode d’exécution
+      options:
+        - Docker Compose en local
+        - Python sur l’hôte
+        - Déploiement distant
+        - Démonstration
+        - Autre ou inconnu
+
+  - type: input
+    id: context
+    attributes:
+      label: Système et outils concernés
+      description: Précisez les versions utiles pour reproduire le problème, sans nom de machine ni chemin personnel.
+      placeholder: Linux, Docker Compose, PostgreSQL 18
+
+  # Un incident au démarrage ou pendant une migration peut précéder toute requête.
+  - type: input
+    id: http
+    attributes:
+      label: Méthode, route anonymisée et statut HTTP
+      description: Remplacez les identifiants par des exemples et retirez les paramètres privés.
+      placeholder: "GET /horses/{id}/photo → 404"
+
+  # Ces trois champs suffisent à construire un test de régression. Laisser
+  # les sorties en texte libre évite de solliciter une trace technique complète.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Étapes pour reproduire le problème
+      description: Décrivez l’état initial du carnet ou de la base, puis les actions dans l’ordre.
+      placeholder: |
+        1. Créer deux chevaux fictifs dans un carnet de test.
+        2. Demander la première page de GET /horses avec limit=1.
+        3. Demander la page suivante avec offset=1 et limit=1.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Résultat attendu
+      description: Quel comportement ou quelle réponse attendiez-vous ?
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Résultat obtenu
+      description: Résumez le comportement observé et, si possible, le code d’erreur sans données réelles.
+    validations:
+      required: true

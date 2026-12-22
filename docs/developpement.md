@@ -332,17 +332,24 @@ fictif et **False positive (not a secret)** les identifiants publics de la démo
 Ne jamais réutiliser ces valeurs pour une boîte, un compte personnel ou un service.
 Si la valeur a donné un accès réel, la révoquer ou la renouveler.
 
-## Préparer une copie publique sans adresse personnelle
-
-L'historique privé conserve les adresses des anciens auteurs et des créateurs de
-tags. Garder ce dépôt privé. La préparation se fait dans un **nouveau dossier**
-et laisse les branches, les tags et la configuration distante de la source intacts.
+## Protéger son adresse dans Git
 
 Pour les nouveaux commits du backend, définir `user.name` et `user.email` avec
 `git config --local` dans le dépôt concerné. Utiliser le pseudonyme et
 [l'adresse noreply du compte GitHub](https://docs.github.com/en/account-and-profile/reference/email-addresses-reference).
 Ce réglage concerne uniquement cette copie de travail. Après un nouveau clonage,
-vérifier à nouveau l'identité avant de créer un commit.
+vérifier à nouveau l'identité avant de créer un commit ou un tag annoté.
+Consulter le [guide de contribution](../CONTRIBUTING.md#préparer-une-branche)
+pour configurer le clone. Le réglage s’applique aux nouvelles opérations Git.
+Pour vérifier l’historique existant, contrôler aussi les adresses des auteurs,
+des personnes ayant enregistré les commits et des créateurs de tags.
+
+### Créer un instantané facultatif sans historique
+
+Le développement courant se poursuit dans le dépôt d’origine. Pour extraire
+uniquement l’état d’un commit dans un nouveau dossier, le script ci-dessous
+crée un dépôt indépendant avec un seul commit. Les branches, les tags et la
+configuration distante du dépôt source restent intacts.
 
 Depuis la racine du backend, choisir la branche et le dernier commit à reprendre.
 Le script lit uniquement les fichiers du commit courant. Les modifications en
@@ -370,5 +377,5 @@ les fichiers `.env` et le dossier `.secrets`. L'exemple `.env.example` est conse
 Si un fichier suivi correspond aux règles du `.gitignore` du commit, le script
 refuse de créer la copie, même si ce fichier a été ajouté avec `git add -f`.
 Ces vérifications ciblées complètent la recherche de secrets et la relecture du
-contenu. Avant toute publication, contrôler la copie et utiliser uniquement son
-historique pour le nouveau dépôt distant.
+contenu. Elles portent sur l’instantané. Vérifier séparément l’historique de
+chaque branche et les tags avant de publier le dépôt d’origine.

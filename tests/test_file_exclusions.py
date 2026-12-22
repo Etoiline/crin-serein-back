@@ -60,6 +60,12 @@ HOST_ONLY = {
     # Ces instructions pour les contributeurs restent hors des images de l'API.
     ".github/VULNERABILITY_REPORT.yml",
     "SECURITY.md",
+    # Les formulaires publics et les consignes accompagnent le clone Git.
+    # Le constructeur de l’image n’en a pas besoin pour installer ou tester l’API.
+    ".github/ISSUE_TEMPLATE/bug_report.yml",
+    ".github/pull_request_template.md",
+    "CONTRIBUTING.md",
+    "AGENTS.md",
     "compose.db-local.yaml",
     "compose.mail-local.yaml",
     "compose.yaml",

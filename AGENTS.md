@@ -4,9 +4,17 @@ Ce fichier décrit les règles de documentation et de validation du dépôt `cri
 
 ## Contexte
 
-Les décisions retenues sont documentées dans `../crin-serein-doc/architecture.md`
-et `../crin-serein-doc/backend.md`, également disponibles dans le dépôt documentaire associé.
-Consulter ces documents et distinguer les choix déjà actés des points encore ouverts.
+Consulter le [README](README.md), le [guide de contribution](CONTRIBUTING.md)
+et le [guide de développement](docs/developpement.md) pour installer et tester
+l’API depuis ce seul dépôt. Vérifier les comportements attendus dans les
+[contrats HTTP](docs/api.md) et les tests du domaine concerné.
+
+L’API utilise FastAPI, SQLAlchemy et PostgreSQL. Préserver les contrôles
+d’accès et de révision lors des écritures. Pour une évolution du schéma,
+vérifier les migrations Alembic sur une base vide puis déjà peuplée.
+Traiter les failles selon [SECURITY.md](SECURITY.md).
+En cas d’écart entre le code et la documentation, signaler le point à
+clarifier avant de le présenter comme une décision du projet.
 
 ## Commentaires et documentation
 

@@ -5,7 +5,7 @@ les soins et leur coût. Elle calcule aussi les prochaines échéances à partir
 
 **Version de l'API** `0.5.1` · Python 3.13 · FastAPI · PostgreSQL 18 · [Dépendances](pyproject.toml) · [Historique](CHANGELOG.md)
 
-[Démarrage rapide](#démarrage-rapide) · [Premier compte](#premier-compte) · [Fonctionnalités](#fonctionnalités) · [Architecture](#architecture) · [Tests](#tests)
+[Démarrage rapide](#démarrage-rapide) · [Premier compte](#premier-compte) · [Fonctionnalités](#fonctionnalités) · [Architecture](#architecture) · [Tests](#tests) · [Contribuer](CONTRIBUTING.md)
 
 Pour [signaler une vulnérabilité en privé](SECURITY.md), gardez les détails hors des issues et des pull requests.
 

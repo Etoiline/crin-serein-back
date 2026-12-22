@@ -1,5 +1,6 @@
 # Changelog
 
+- Add a self-contained API contribution guide, a bug report form and a pull request template, and clarify how to protect Git identities.
 - Add an API security policy and a private vulnerability report form with guidance on redacting sensitive data.
 - Add an isolated Docker environment for Playwright with the real API, PostgreSQL migrations, Mailpit and Caddy.
 - Allow local Vite preview forms on port 4174 by default while preserving explicit origin lists and CSRF checks.

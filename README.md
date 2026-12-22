@@ -3,7 +3,7 @@
 Crin Serein est un carnet de suivi pour les propriétaires de chevaux. L’API conserve les fiches,
 les soins et leur coût. Elle calcule aussi les prochaines échéances à partir des soins réalisés.
 
-**Version de l'API** `0.5.1` · Python 3.13 · FastAPI · PostgreSQL 18 · [Dépendances](pyproject.toml) · [Historique](CHANGELOG.md)
+**Version de l'API** `0.5.2` · Python 3.13 · FastAPI · PostgreSQL 18 · [Dépendances](pyproject.toml) · [Historique](CHANGELOG.md)
 
 [Démarrage rapide](#démarrage-rapide) · [Premier compte](#premier-compte) · [Fonctionnalités](#fonctionnalités) · [Architecture](#architecture) · [Tests](#tests) · [Contribuer](CONTRIBUTING.md)
 

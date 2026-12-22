@@ -1,5 +1,7 @@
 # Changelog
 
+## 0.5.2 - 2026-12-22
+
 - Add a self-contained API contribution guide, a bug report form and a pull request template, and clarify how to protect Git identities.
 - Add an API security policy and a private vulnerability report form with guidance on redacting sensitive data.
 - Add an isolated Docker environment for Playwright with the real API, PostgreSQL migrations, Mailpit and Caddy.

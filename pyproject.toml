@@ -10,7 +10,7 @@
 [project]
 name = "crin-serein-back"
 # Version applicative, synchronisée avec crin_serein.__version__ lors des releases.
-version = "0.5.1"
+version = "0.5.2"
 # Les exigences Python et les dépendances restent définies dans les sections Poetry.
 dynamic = ["dependencies", "requires-python"]
 

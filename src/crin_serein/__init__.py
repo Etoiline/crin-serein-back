@@ -6,4 +6,4 @@ aucun serveur.
 """
 
 # Version de l'API publiée, synchronisée avec le manifeste Poetry lors des releases.
-__version__ = "0.5.1"
+__version__ = "0.5.2"

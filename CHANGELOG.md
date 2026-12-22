@@ -1,5 +1,6 @@
 # Changelog
 
+- Make the API README self-contained with Swagger screenshots, a Docker quick start, and local API, operations and testing guides.
 - Add an interactive first administrator setup and require published terms and configured email before issuing registration links.
 - Configure the Railway demo domain and optional HTTPS aliases, validating all origins before generating secrets.
 - Scan commit history and merges with Gitleaks on pushes and pull requests, failing CI on potential secrets or incomplete scans without logging sensitive details.

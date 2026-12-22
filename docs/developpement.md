@@ -42,11 +42,14 @@ poetry run python -m pytest -m "not postgres" tests/test_bootstrap_admin.py test
 
 ## Migrations et intégration continue
 
-Le [workflow backend](../.github/workflows/ci.yml) lance trois contrôles indépendants
-à chaque push et pull request. [Gitleaks](#contrôle-gitleaks) recherche les secrets
-dans l'historique de la révision. Les tests hors PostgreSQL, Ruff et Mypy utilisent
-Python 3.13 et Poetry 2.5.1.
-Le troisième contrôle construit les images Docker et teste Alembic, les permissions PostgreSQL,
+Le [workflow backend](../.github/workflows/ci.yml) lance quatre contrôles indépendants
+à chaque push et pull request. Il les rejoue le mardi à 03 h 17 UTC sur la branche
+par défaut pour détecter les avis publiés depuis le dernier commit.
+[Gitleaks](#contrôle-gitleaks) recherche les secrets dans l’historique.
+[pip-audit](#audit-des-dépendances) examine les versions verrouillées.
+Les tests hors PostgreSQL, Ruff et Mypy utilisent Python 3.13 et Poetry 2.5.1.
+
+Le quatrième contrôle construit les images Docker et teste Alembic, les permissions PostgreSQL,
 TLS et les parcours d'authentification simultanés dans une pile jetable. Après
 un premier démarrage et le retour à `0001_initialize_backend` sur la base vide,
 le script charge des données fictives au niveau de `0016_horse_sex_length`.
@@ -150,10 +153,75 @@ Lors de l'ajout d'une ressource, vérifier son chemin dans cette liste et les
 instructions `COPY` du Dockerfile concerné. Le modèle `.env.example` reste sur
 l'hôte. Compose et `init-local` y accèdent en dehors de la construction des images.
 
-Le test Git s'exécute avec les tests Python habituels. Pour vérifier aussi le
-contexte Docker, définir `CRIN_TEST_DOCKERIGNORE=1` et exécuter
-`python -m pytest tests/test_file_exclusions.py`. Ce test utilise des fichiers
-fictifs dans un dossier temporaire et une image vide, sans démarrer de service.
+La CI active le [test du contexte Docker](../tests/test_file_exclusions.py)
+avec les tests hors PostgreSQL. Il utilise une image vide et des fichiers fictifs,
+sans réseau ni service. Il vérifie aussi que les configurations GitHub restent
+dans Git et hors du contexte Docker. Pour le reproduire sur l’hôte, définir
+`CRIN_TEST_DOCKERIGNORE=1` puis lancer `poetry run python -m pytest tests/test_file_exclusions.py`.
+Sans cette variable, le test Git reste actif et le test Docker est ignoré.
+
+## Audit des dépendances
+
+Le contrôle **Audit des dépendances Python** vérifie la cohérence de `poetry.lock`, puis
+exporte les versions, empreintes et conditions de plateforme des dépendances
+directes et indirectes, groupe `dev` compris. [pip-audit](https://pypi.org/project/pip-audit/2.10.1/)
+interroge PyPI pour les versions applicables à la plateforme du contrôle.
+Une alerte, même sans correctif publié, un export vide ou une analyse incomplète
+font échouer le contrôle. Examiner l’avis et mettre à jour le verrou dès qu’un
+correctif est disponible. L’audit ne modifie aucun fichier du projet.
+
+Pour reproduire le contrôle sous Windows, utiliser Python 3.13 depuis la racine
+du dépôt. Les conditions de plateforme peuvent sélectionner des paquets différents
+sur le runner Linux.
+
+```powershell
+# Garder les outils de l’audit dans un dossier temporaire distinct du projet.
+$audit = Join-Path ([System.IO.Path]::GetTempPath()) ("crin-audit-" + [guid]::NewGuid())
+python -m venv $audit
+& "$audit\Scripts\python.exe" -m pip install "poetry==2.5.1" "poetry-plugin-export==1.10.0" "pip-audit==2.10.1"
+if ($LASTEXITCODE -ne 0) { throw "Installation des outils impossible" }
+
+# Conserver les empreintes du verrou et désactiver la résolution par pip.
+$export = Join-Path $audit "requirements.txt"
+& "$audit\Scripts\poetry.exe" check --lock
+if ($LASTEXITCODE -ne 0) { throw "Verrou incohérent" }
+& "$audit\Scripts\poetry.exe" export --with dev --format requirements.txt --output $export
+if ($LASTEXITCODE -ne 0 -or !(Get-Item $export).Length) { throw "Export manquant ou vide" }
+& "$audit\Scripts\pip-audit.exe" --strict --require-hashes --disable-pip -r $export
+```
+
+## Mises à jour et protection des branches
+
+[Dependabot](../.github/dependabot.yml) propose le lundi les mises à jour des
+dépendances gérées par Poetry via l’écosystème `pip` et celles des actions GitHub.
+Les PR de version ciblent `dev`. Examiner en particulier les versions majeures,
+les modifications du verrou et les SHA des actions. Les commandes écrites dans
+les étapes `run` et l’image Gitleaks restent à vérifier séparément.
+
+Conserver le fichier sur la branche par défaut `main` et créer aussi `dev`.
+Activer les alertes et les mises à jour de sécurité Dependabot dans les réglages
+GitHub. Les [correctifs de sécurité](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#target-branch)
+ciblent la branche par défaut. Reporter dans `dev` les corrections intégrées à `main`
+avant la prochaine promotion.
+
+Le [modèle de protection](../.github/rulesets/branches.json) est un fichier JSON
+à [importer dans GitHub](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/managing-rulesets-for-a-repository#importing-a-ruleset).
+Sa présence dans Git ne modifie aucun réglage distant.
+
+1. Créer les branches `main`, `dev` et `demo` puis vérifier les noms des quatre
+   contrôles après la première exécution de la CI.
+2. Dans **Settings**, ouvrir **Rulesets**, puis **New ruleset → Import a ruleset**.
+   Charger le fichier de ce dépôt, vérifier les branches et les contrôles requis,
+   choisir **Active** et enregistrer avec **Create**.
+3. Vérifier sur une PR que GitHub attend les résultats avant la fusion. Lors du
+   renommage d’un job, mettre à jour le modèle et la règle déjà enregistrée.
+
+La règle interdit la suppression et les envois forcés sur les trois branches.
+Elle exige une PR à jour avec sa cible, les discussions résolues et tous les
+contrôles du workflow. Chaque `context` reprend le nom affiché du job et
+`integration_id` le rattache à GitHub Actions. La liste des dérogations est vide.
+Le seuil de zéro approbation permet à une personne seule de fusionner sa PR une
+fois les contrôles réussis.
 
 ## Contrôle Gitleaks
 

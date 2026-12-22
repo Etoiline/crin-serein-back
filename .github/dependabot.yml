@@ -1,0 +1,34 @@
+# Proposer les mises à jour du backend par pull request. GitHub lit ce fichier
+# sur la branche par défaut. Les évolutions de version passent par dev avant
+# toute promotion volontaire vers main ou demo.
+version: 2
+updates:
+  # L'écosystème pip reconnaît le manifeste Poetry et son verrou. Vérifier
+  # ensemble pyproject.toml et poetry.lock dans la même revue.
+  - package-ecosystem: "pip"
+    directory: "/"
+    target-branch: "dev"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:15"
+      timezone: "Europe/Paris"
+    # Regrouper les correctifs et les versions mineures pour limiter le nombre
+    # de PR. Chaque changement majeur reste isolé pour faciliter sa revue.
+    groups:
+      python-mineures-et-correctifs:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Pour GitHub Actions, la racine désigne les workflows de .github/workflows.
+  # Conserver les références par SHA complet et vérifier la version en commentaire
+  # à chaque revue. L'image Docker de Gitleaks doit être suivie séparément.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    target-branch: "dev"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:45"
+      timezone: "Europe/Paris"

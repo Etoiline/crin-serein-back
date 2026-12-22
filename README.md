@@ -100,6 +100,7 @@ docker compose exec api mypy
 
 Pour tester aussi les migrations, TLS, les permissions et la concurrence, lancer
 `python scripts/verify_ci.py` depuis l’hôte avec Python 3.13, Git et Docker.
-Le script utilise une pile jetable. Le [guide de développement](docs/developpement.md)
-décrit les contrôles de la [CI](.github/workflows/ci.yml), les exclusions Docker et
-[la vérification Gitleaks](docs/developpement.md#contrôle-gitleaks).
+Le script utilise une pile jetable. La [CI](.github/workflows/ci.yml) teste aussi
+les exclusions Docker sur l’hôte, lance [Gitleaks](docs/developpement.md#contrôle-gitleaks)
+et refuse toute alerte de [pip-audit](docs/developpement.md#audit-des-dépendances).
+Le guide décrit [Dependabot et l’activation des règles de branche](docs/developpement.md#mises-à-jour-et-protection-des-branches).

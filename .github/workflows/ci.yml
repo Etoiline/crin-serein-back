@@ -1,25 +1,36 @@
-# Vérifier le backend à chaque push et pull request, sans publication ni déploiement.
-# Trois contrôles indépendants couvrent les secrets, les parcours Python et SQLite
-# ainsi que les migrations et les accès concurrents sur une pile PostgreSQL isolée.
-# Chaque contrôle garde son propre résultat, même si un autre échoue.
+# Vérifier le backend sans publication ni déploiement. Chaque job rend son propre
+# verdict. Une alerte sur le verrou laisse visibles les résultats de Gitleaks,
+# des tests Python et des migrations sur la pile PostgreSQL isolée.
 name: Vérifications backend
 
 on:
   push:
   pull_request:
+  # Rejouer les contrôles sur la branche par défaut même sans nouveau commit.
+  # Un avis de sécurité peut apparaître après la dernière validation du verrou.
+  schedule:
+    - cron: "17 3 * * 2" # Mardi à 03 h 17 UTC.
 
 # Le jeton sert uniquement à récupérer les sources, y compris pour les PR de forks.
 permissions:
   contents: read
 
 concurrency:
-  group: backend-${{ github.workflow }}-${{ github.ref }}
+  # Le passage hebdomadaire ne doit pas annuler un contrôle de push en cours.
+  group: backend-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
+
+# Garder le même lecteur de poetry.lock pour l'export et pour l'installation.
+# Aligner aussi cette version sur celle du Dockerfile lors des mises à jour.
+env:
+  POETRY_VERSION: "2.5.1"
 
 defaults:
   run:
     shell: bash
 
+# Les actions restent fixées à un commit complet. Le commentaire de version
+# facilite la revue du SHA proposé par Dependabot à chaque mise à jour.
 jobs:
   gitleaks:
     name: Gitleaks
@@ -29,7 +40,7 @@ jobs:
       - name: Récupérer l'historique complet
         # Un secret peut avoir été ajouté puis retiré avant le dernier commit.
         # Seul ce contrôle a besoin des parents de la révision testée.
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # Version 7.0.1 figée.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -81,6 +92,46 @@ jobs:
           fi
           echo "Aucune alerte Gitleaks. Nombre de commits analysés = ${BASH_REMATCH[1]}."
 
+  audit:
+    name: Audit des dépendances Python
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      POETRY_NO_INTERACTION: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - name: Récupérer le manifeste et le verrou
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Installer Python 3.13
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.13"
+
+      - name: Isoler les outils de lecture du verrou et d'audit
+        # L'environnement temporaire ne contient que les outils du contrôle.
+        # L'audit reste disponible même si l'installation de l'API échoue.
+        run: |
+          python -m venv "$RUNNER_TEMP/audit"
+          "$RUNNER_TEMP/audit/bin/python" -m pip install \
+            "poetry==$POETRY_VERSION" "poetry-plugin-export==1.10.0" "pip-audit==2.10.1"
+          echo "$RUNNER_TEMP/audit/bin" >> "$GITHUB_PATH"
+
+      - name: Refuser toute alerte sur les dépendances du projet
+        # Poetry exporte les versions exactes, leurs empreintes et les conditions
+        # de plateforme, y compris pour les dépendances indirectes et de test.
+        # Exiger un export non vide. Désactiver la résolution par pip évite de
+        # reconstruire ou d'installer les paquets du projet pour les analyser.
+        # Le mode strict fait aussi échouer le contrôle sur un paquet non vérifié.
+        run: |
+          poetry check --lock
+          requirements="$RUNNER_TEMP/requirements.txt"
+          poetry export --with dev --format requirements.txt --output "$requirements"
+          test -s "$requirements"
+          pip-audit --strict --require-hashes --disable-pip -r "$requirements"
+
   quality:
     name: Pytest, Ruff et Mypy
     runs-on: ubuntu-24.04
@@ -92,20 +143,20 @@ jobs:
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
       - name: Récupérer les sources
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # Version 7.0.1 figée.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Installer Python 3.13
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # Version 7.0.0 figée.
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.13"
 
-      - name: Installer Poetry 2.5.1
+      - name: Installer Poetry
         # Isoler Poetry pour que la synchronisation du projet ne supprime pas son propre outil.
         run: |
           python -m venv "$RUNNER_TEMP/poetry"
-          "$RUNNER_TEMP/poetry/bin/python" -m pip install "poetry==2.5.1"
+          "$RUNNER_TEMP/poetry/bin/python" -m pip install "poetry==$POETRY_VERSION"
           echo "$RUNNER_TEMP/poetry/bin" >> "$GITHUB_PATH"
 
       - name: Vérifier et installer le verrou
@@ -126,7 +177,11 @@ jobs:
         run: poetry run mypy
 
       - name: Tester sans PostgreSQL
-        # Les vrais tests SQL sont exécutés séparément dans la pile Docker temporaire.
+        # Le moteur Docker de l'hôte permet de vérifier le contexte de construction
+        # avec des fichiers fictifs. Laisser cette option hors des conteneurs de
+        # l'API évite de leur donner accès au moteur pour les tests PostgreSQL.
+        env:
+          CRIN_TEST_DOCKERIGNORE: "1"
         run: poetry run python -m pytest -m "not postgres" --strict-markers
 
   docker-postgres:
@@ -137,7 +192,7 @@ jobs:
       PYTHONUNBUFFERED: "1"
     steps:
       - name: Récupérer les sources
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # Version 7.0.1 figée.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 

@@ -48,7 +48,18 @@ PRIVATE = {
     "tests/backups/old.py",
     "alembic/versions/archive.sql.py",
 }
-HOST_ONLY = {".env.example", "compose.db-local.yaml", "compose.mail-local.yaml", "compose.yaml"}
+# Ces fichiers doivent pouvoir être relus dans Git. Les règles GitHub et la
+# configuration de l'hôte ne servent à construire aucune des images. Vérifier
+# aussi leur absence dans le contexte, avant même les COPY des Dockerfiles.
+HOST_ONLY = {
+    ".env.example",
+    ".github/dependabot.yml",
+    ".github/rulesets/branches.json",
+    ".github/workflows/ci.yml",
+    "compose.db-local.yaml",
+    "compose.mail-local.yaml",
+    "compose.yaml",
+}
 BUILD = {
     "pyproject.toml",
     "poetry.lock",

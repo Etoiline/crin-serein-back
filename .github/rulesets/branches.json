@@ -1,0 +1,54 @@
+{
+  "name": "Protéger les branches du backend",
+  "target": "branch",
+  "enforcement": "active",
+  "bypass_actors": [],
+  "conditions": {
+    "ref_name": {
+      "include": ["refs/heads/main", "refs/heads/dev", "refs/heads/demo"],
+      "exclude": []
+    }
+  },
+  "rules": [
+    {
+      "type": "deletion"
+    },
+    {
+      "type": "non_fast_forward"
+    },
+    {
+      "type": "pull_request",
+      "parameters": {
+        "dismiss_stale_reviews_on_push": false,
+        "require_code_owner_review": false,
+        "require_last_push_approval": false,
+        "required_approving_review_count": 0,
+        "required_review_thread_resolution": true
+      }
+    },
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": true,
+        "required_status_checks": [
+          {
+            "context": "Gitleaks",
+            "integration_id": 15368
+          },
+          {
+            "context": "Audit des dépendances Python",
+            "integration_id": 15368
+          },
+          {
+            "context": "Pytest, Ruff et Mypy",
+            "integration_id": 15368
+          },
+          {
+            "context": "Docker, Alembic et PostgreSQL",
+            "integration_id": 15368
+          }
+        ]
+      }
+    }
+  ]
+}

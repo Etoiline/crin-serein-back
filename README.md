@@ -13,9 +13,37 @@ La branche `demo`, créée depuis `dev`, sert de source au déploiement de démo
 `dev` conserve le développement commun et `main` est destinée aux versions validées
 de l'application réelle. La sélection de branche dans Railway est décrite dans le guide.
 
-La [préparation Railway et OVHcloud](../crin-serein-doc/guides/deployer-demo-railway-ovh.md)
-décrit le déploiement demandé pour `crinserein.etoiline.dev` : base dédiée avec TLS
-vérifié, migrations par un rôle distinct et API privée derrière le relais web.
+La démo utilise trois services Railway nommés `Postgres`, `Api` et `Web`.
+Seul `Web` reçoit un domaine public. Il relaie `/api` vers l'API privée, qui
+joint une base dédiée avec TLS vérifié et un rôle distinct pour les migrations.
+Le [guide Railway et OVHcloud](../crin-serein-doc/guides/deployer-demo-railway-ovh.md)
+détaille le déploiement et la configuration DNS.
+
+Pour une **nouvelle instance**, exécuter cette commande PowerShell à la racine
+du backend, avec l'environnement Python de développement activé. Remplacer les
+deux noms d'exemple par le domaine privé de `Postgres` et le domaine public de
+`Web`, fourni par Railway ou personnalisé.
+
+```powershell
+python -m scripts.prepare_railway `
+  --database-host postgres.railway.internal `
+  --public-web-url https://demo.example.org `
+  --support-email (Read-Host "Adresse de support de la démo")
+```
+
+`--public-web-url` est obligatoire. Cette origine HTTPS devient `PUBLIC_WEB_URL`
+et la première entrée de `ALLOWED_WEB_ORIGINS`. Pour chaque autre domaine servant
+la même application, ajouter `--allowed-web-origin https://www.example.org` à
+la commande. Chaque origine doit être explicite, sans chemin ni joker. Pour un
+domaine internationalisé, utiliser sa forme ASCII (Punycode). Le script retire
+les doublons et conserve les ports HTTPS autres que 443.
+
+Importer les trois fichiers `.env` de `.secrets/railway-demo` dans les services
+correspondants. Garder ce dossier privé. Pour une autre instance, choisir un
+dossier neuf avec `--directory`. Pour changer le domaine d'une démo existante,
+adapter le routage de `Web` et les deux variables d'origine du service `Api` en conservant
+les secrets et certificats existants.
+
 L'image utilise sa dernière étape `production` ; Compose conserve ses cibles locales.
 `DEMO_MODE=true` exige `EMAIL_MODE=disabled` et `ACCOUNT_JOBS_ENABLED=false`.
 Au démarrage, le seul compte fictif est préparé avec trois chevaux, 40 soins et

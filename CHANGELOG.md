@@ -1,5 +1,6 @@
 # Changelog
 
+- Configure the Railway demo domain and optional HTTPS aliases, validating all origins before generating secrets.
 - Scan commit history and merges with Gitleaks on pushes and pull requests, failing CI on potential secrets or incomplete scans without logging sensitive details.
 - Exclude keys, database backups and sensitive configuration from Git and Docker builds, and block public snapshots containing tracked files covered by ignore rules.
 - Add a tool to prepare a standalone public snapshot with a GitHub noreply identity, excluding private Git history and checking for personal email addresses.

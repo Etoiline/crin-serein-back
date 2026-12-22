@@ -7,6 +7,8 @@ les soins et leur coût. Elle calcule aussi les prochaines échéances à partir
 
 [Démarrage rapide](#démarrage-rapide) · [Premier compte](#premier-compte) · [Fonctionnalités](#fonctionnalités) · [Architecture](#architecture) · [Tests](#tests)
 
+Pour [signaler une vulnérabilité en privé](SECURITY.md), gardez les détails hors des issues et des pull requests.
+
 <!-- Capture locale de /docs. Après une évolution du contrat OpenAPI, vérifier le
      titre, la version et les routes visibles. Ne pas capturer de requête authentifiée. -->
 ![Swagger UI affiche les routes de session, de disponibilité des inscriptions et de demande de lien](docs/images/api.png)

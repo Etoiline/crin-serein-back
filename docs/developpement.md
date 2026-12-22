@@ -261,6 +261,24 @@ contrôles du workflow. Chaque `context` reprend le nom affiché du job et
 Le seuil de zéro approbation permet à une personne seule de fusionner sa PR une
 fois les contrôles réussis.
 
+## Signalements de sécurité
+
+Consulter [la politique de sécurité](../SECURITY.md) avant de transmettre une
+alerte. Si elle touche les deux applications, mentionner les deux composants
+dans un seul rapport privé. Ne jamais copier le rapport dans un test, une
+issue, un message de commit ou les journaux de la CI.
+
+Sur un dépôt public, un administrateur peut [activer les signalements privés](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/configure-vulnerability-reporting/configure-for-a-repository)
+dans **Settings → Advanced Security → Private vulnerability reporting**.
+Vérifier depuis un compte sans droits d’administration que **Report a vulnerability**
+affiche le [formulaire du projet](../.github/VULNERABILITY_REPORT.yml), sans le soumettre.
+S’abonner aux alertes de sécurité pour recevoir les nouveaux signalements.
+
+Dans les mêmes réglages, vérifier **Secret Protection** puis activer
+[Push protection](https://docs.github.com/en/code-security/how-tos/secure-your-secrets/prevent-future-leaks/enable-push-protection)
+pour bloquer les secrets reconnus avant leur arrivée dans le dépôt. Le contrôle
+Gitleaks ci-dessous intervient après réception des commits par GitHub.
+
 ## Contrôle Gitleaks
 
 À chaque push et pull request, le contrôle **Gitleaks** analyse tous les commits

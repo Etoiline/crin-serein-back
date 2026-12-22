@@ -56,6 +56,10 @@ HOST_ONLY = {
     ".github/dependabot.yml",
     ".github/rulesets/branches.json",
     ".github/workflows/ci.yml",
+    # GitHub lit le formulaire privé et sa politique dans la branche par défaut.
+    # Ces instructions pour les contributeurs restent hors des images de l'API.
+    ".github/VULNERABILITY_REPORT.yml",
+    "SECURITY.md",
     "compose.db-local.yaml",
     "compose.mail-local.yaml",
     "compose.yaml",

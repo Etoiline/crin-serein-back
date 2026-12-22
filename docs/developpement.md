@@ -81,6 +81,40 @@ compare le schéma courant et les métadonnées. Réserver les retours de versio
 jetables. Le [script de contrôle](../scripts/verify_ci.py) les exerce sur une base
 vide puis peuplée, avec des données fictives.
 
+## Tests de bout en bout
+
+Avec Python 3.13, Git et Docker Compose 2.24.4 ou supérieur en mode Linux,
+lancer la commande depuis le dépôt API. Choisir un clone du frontend
+**de confiance**. Docker construit ses images et exécute ses tests.
+La première construction télécharge aussi Chromium et ses bibliothèques.
+
+```powershell
+# Le chemin peut être absolu ou relatif au dossier courant.
+python scripts/verify_ci.py --e2e ../crin-serein-front
+```
+
+Le [lanceur](../scripts/verify_ci.py) copie les sources de travail des deux dépôts,
+y compris les ajouts non ignorés. Il écarte les fichiers `.env` locaux et génère
+des secrets propres à l’essai. [Le complément Compose](../compose.e2e.yaml)
+s’ajoute à la pile CI dans cette copie. Ne pas le superposer à la pile de développement.
+
+1. PostgreSQL démarre dans un volume neuf. Les rôles, TLS et les migrations
+   passent par les mêmes services que pour les vérifications SQL.
+2. [L’amorçage de test](../tests/e2e_admin.py) réutilise la fonction qui crée
+   le premier administrateur, uniquement sur la base de l’essai. Le navigateur
+   publie les premières CGU avant d’inscrire un autre compte avec Mailpit.
+3. Chromium utilise le site compilé et le relais Caddy sur leur boucle locale
+   commune. Aucun port n’est publié. Le test vérifie le refus d’un accès direct
+   à l’API, les opérations sur le carnet et la fermeture de session.
+
+Le code de sortie signale aussi les erreurs de nettoyage. Même en cas d’échec
+du scénario, le lanceur demande le retrait du volume, des conteneurs, des réseaux
+et des images du projet temporaire. Aucun compte de développement n’est requis.
+
+Les deux suites sont indépendantes. Sans `--e2e`, le lanceur reste utilisable
+avec ce seul dépôt et vérifie les retours de migrations et la concurrence SQL.
+Pour contrôler une évolution des deux applications, exécuter les deux commandes.
+
 ## Organisation du code
 
 Les chemins suivants partent de [src/crin_serein](../src/crin_serein).

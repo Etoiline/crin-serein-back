@@ -112,3 +112,12 @@ Le script utilise une pile jetable. La [CI](.github/workflows/ci.yml) teste auss
 les exclusions Docker sur l’hôte, lance [Gitleaks](docs/developpement.md#contrôle-gitleaks)
 et refuse toute alerte de [pip-audit](docs/developpement.md#audit-des-dépendances).
 Le guide décrit [Dependabot et l’activation des règles de branche](docs/developpement.md#mises-à-jour-et-protection-des-branches).
+
+Avec un clone du frontend à côté de ce dépôt, lancer aussi le
+[parcours Playwright](docs/developpement.md#tests-de-bout-en-bout). Remplacer le dernier
+argument par le chemin du clone si son nom diffère.
+
+```powershell
+# Depuis le backend. Docker construit le site, lance Chromium et retire la base de test.
+python scripts/verify_ci.py --e2e ../crin-serein-front
+```

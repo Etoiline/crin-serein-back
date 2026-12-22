@@ -1,0 +1,69 @@
+# Compléter compose.yaml et compose.ci.yaml uniquement dans la copie jetable
+# de scripts/verify_ci.py. Les migrations, les rôles et TLS restent identiques
+# à la pile SQL. L'API et le navigateur utilisent le même port vu depuis Caddy.
+services:
+  api:
+    environment:
+      PUBLIC_WEB_URL: http://127.0.0.1:8080
+      ALLOWED_WEB_ORIGINS: '["http://127.0.0.1:8080"]'
+      # Seuls l'API et Caddy reçoivent ce secret éphémère. Le test doit passer
+      # par le relais pour ouvrir une session, comme le site déployé.
+      TRUSTED_PROXY_SECRET: ${CRIN_E2E_PROXY:?Lancer le script de vérification}
+      EMAIL_MODE: local
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+    depends_on:
+      mailpit:
+        condition: service_started
+
+  mailpit:
+    # Une étiquette propre à cette exécution permet le nettoyage par --rmi all
+    # sans retirer l'image Mailpit de développement. Aucun transfert SMTP,
+    # aucun port publié et aucun stockage persistant pour les liens reçus.
+    image: ${COMPOSE_PROJECT_NAME}-mailpit:ci
+    build:
+      context: .
+      dockerfile_inline: FROM axllent/mailpit:v1.31.4
+    environment:
+      MP_DISABLE_VERSION_CHECK: "true"
+      MP_MAX_MESSAGES: "10"
+      MP_ALLOWED_HOSTS: mailpit,localhost,127.0.0.1
+    networks: [api]
+
+  web:
+    # Tester exactement le build statique et le Caddyfile de production. Le
+    # dossier web/ est une copie filtrée du dépôt fourni avec --e2e.
+    image: ${COMPOSE_PROJECT_NAME}-web:ci
+    build:
+      context: ./web
+      target: production
+    environment:
+      API_UPSTREAM: api:8000
+      API_PROXY_SECRET: ${CRIN_E2E_PROXY:?Lancer le script de vérification}
+    networks: [api]
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/health/ready"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+  playwright:
+    image: ${COMPOSE_PROJECT_NAME}-playwright:ci
+    build:
+      context: ./web
+      target: e2e
+    # Partager la boucle locale, sans partager les fichiers ni les variables
+    # de Caddy. Le HTTP local reste accepté par Settings et les contrôles
+    # Origin et CSRF restent actifs. Deux exécutions peuvent utiliser 8080.
+    network_mode: service:web
+    init: true
+    shm_size: 512m
+
+networks:
+  api:
+    # Le navigateur et la boîte de capture n'ont besoin d'aucune sortie Internet.
+    # PostgreSQL reste sur son propre réseau, inaccessible à ces services.
+    internal: true

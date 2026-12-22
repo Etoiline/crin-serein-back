@@ -1,4 +1,4 @@
-"""Exécuter les contrôles Docker, Alembic et PostgreSQL dans une pile jetable isolée.
+"""Exécuter les contrôles SQL ou le parcours Playwright dans une pile jetable isolée.
 
 Le script sert au workflow et à sa reproduction locale. Il copie les sources à
 relire, génère ses propres secrets, attribue un nom UUID aux ressources Docker
@@ -6,14 +6,20 @@ et valide leur isolation avant tout démarrage ou nettoyage. Les migrations en
 aller-retour et les tests SQL, y compris sur une base peuplée, ne touchent ainsi
 pas le volume de développement.
 
+Avec --e2e, la même préparation démarre en plus la boîte SMTP et le vrai site
+Caddy. Ce parcours utilise une base neuve distincte des retours de migrations
+qui exigent l'absence de compte et de CGU publiées.
+
 La copie de sources exclut les secrets même s'ils étaient accidentellement suivis par
 Git. L'isolation du nom de projet, des volumes et des ports est vérifiée avant les
 commandes Docker ; le nettoyage reste attaché à cette pile temporaire.
 """
 
+import argparse
 import json
 import os
 import re
+import secrets
 import shutil
 import signal
 import stat
@@ -56,7 +62,9 @@ def copy_sources(source: Path, destination: Path) -> None:
             shutil.copyfile(original, target)
 
 
-def check_isolation(model: dict[str, Any], workspace: Path, project: str) -> None:
+def check_isolation(
+    model: dict[str, Any], workspace: Path, project: str, *, e2e: bool = False
+) -> None:
     """Vérifier le modèle Compose résolu avant de permettre construction et nettoyage.
 
     Aucun port ne doit être publié, les images et ressources doivent porter le
@@ -67,6 +75,16 @@ def check_isolation(model: dict[str, Any], workspace: Path, project: str) -> Non
     for name, service in model["services"].items():
         if service.get("ports") or not service["image"].startswith(f"{project}-"):
             raise ValueError(f"Le service {name} publie un port ou partage une image locale")
+        # Le navigateur rejoint seulement la boucle locale du web. Un réseau
+        # hôte exposerait ses ports même avec une liste « ports » vide.
+        expected_mode = "none" if name == "init-local" else None
+        if e2e and name == "playwright":
+            expected_mode = "service:web"
+        if service.get("network_mode") != expected_mode:
+            raise ValueError(f"Mode réseau inattendu pour {name}")
+        context = service.get("build", {}).get("context")
+        if context and not Path(context).resolve().is_relative_to(workspace):
+            raise ValueError("Un contexte de construction sort de la copie temporaire")
         for volume in service.get("volumes", []):
             if volume["type"] == "bind" and not Path(volume["source"]).resolve().is_relative_to(
                 workspace
@@ -81,6 +99,15 @@ def check_isolation(model: dict[str, Any], workspace: Path, project: str) -> Non
             raise ValueError("Un secret provient d'un répertoire extérieur à la copie CI")
     if not model["networks"]["database"].get("internal"):
         raise ValueError("Le réseau PostgreSQL doit rester interne")
+    if e2e:
+        if not all(network.get("internal") for network in model["networks"].values()):
+            raise ValueError("La pile navigateur doit rester sans accès externe")
+        for name in ("web", "mailpit", "playwright"):
+            service = model["services"][name]
+            # Playwright partage l'interface du web, sans réseau supplémentaire.
+            expected = set() if name == "playwright" else {"api"}
+            if set(service.get("networks", {})) != expected or service.get("secrets"):
+                raise ValueError(f"{name} doit rester isolé de PostgreSQL")
 
 
 def check_local_files(workspace: Path) -> dict[str, bytes]:
@@ -168,16 +195,38 @@ def database_verification_steps(namespace: uuid.UUID) -> tuple[list[str], ...]:
     )
 
 
+def browser_verification_steps() -> tuple[list[str], ...]:
+    """Amorcer la base puis laisser Chromium utiliser exclusivement les parcours web.
+
+    Compose reprend le mot de passe éphémère depuis son environnement. Sa
+    valeur ne figure ni dans les arguments affichés en cas d'échec ni dans la
+    configuration persistante des conteneurs API et Caddy.
+    """
+    password = ["--env", "CRIN_E2E_ADMIN_PASSWORD"]
+    return (
+        ["exec", "-T", *password, "api", "python", "-m", "tests.e2e_admin"],
+        ["run", "--rm", "--no-deps", "-T", *password, "playwright"],
+    )
+
+
 def main() -> int:
     """Piloter le contrôle complet et retourner un code de succès ou d'échec.
 
     Une copie et un nom de projet neufs isolent chaque appel. Après validation,
     les images sont construites, les secrets générés et l'API attendue saine.
-    Le schéma est vérifié à vide puis avec des données au fil des révisions
-    récentes, avant les tests SQL ordinaires. Le finally retire les seules
-    ressources du projet validé ;
-    une erreur de nettoyage compte aussi comme échec de cette vérification.
+    Le choix de la suite intervient avant toute construction. Le finally retire
+    les seules ressources du projet validé et signale les erreurs de nettoyage.
     """
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--e2e",
+        type=Path,
+        metavar="FRONTEND",
+        help="Tester le site avec Playwright à partir du dépôt frontend indiqué.",
+    )
+    frontend: Path | None = parser.parse_args().e2e
+    if frontend is not None and not (frontend / "tests/e2e/playwright.config.ts").is_file():
+        parser.error("--e2e attend la racine du dépôt frontend contenant les tests Playwright")
     source = Path(__file__).resolve().parents[1]
     namespace = uuid.uuid4()
     project = f"crin-serein-ci-{namespace.hex}"
@@ -190,6 +239,7 @@ def main() -> int:
         if not key.startswith(
             (
                 "COMPOSE_",
+                "CRIN_E2E_",
                 "POSTGRES_",
                 "API_",
                 "APP_",
@@ -232,6 +282,17 @@ def main() -> int:
             "--profile",
             "tools",
         ]
+        builds = ["db", "db-bootstrap", "api"]
+        target = "api"
+        if frontend is not None:
+            # Ignorer les .env, les dépendances locales et les builds déjà
+            # présents. Le Dockerfile recompile la version en cours de travail.
+            copy_sources(frontend.resolve(), workspace / "web")
+            command.extend(["--file", str(workspace / "compose.e2e.yaml")])
+            environment["POSTGRES_DB"] = f"crin_e2e_{namespace.hex}"
+            environment["CRIN_E2E_PROXY"] = secrets.token_hex(32)
+            builds.extend(["mailpit", "web", "playwright"])
+            target = "web"
         valid = False
         failed = False
         print(f"Projet temporaire : {project}", flush=True)
@@ -247,13 +308,13 @@ def main() -> int:
                     [*command, "config", "--format", "json"], env=environment, text=True
                 )
             )
-            check_isolation(model, workspace, project)
+            check_isolation(model, workspace, project, e2e=frontend is not None)
             # Ce drapeau autorise uniquement le nettoyage de ressources dont les
             # noms et chemins viennent d'être contrôlés ; aucune pile locale n'est visée.
             valid = True
-            # Les autres services partagent ces trois images aux noms propres à cet essai.
+            # Les outils et les migrations partagent les images de l'API et de db-bootstrap.
             subprocess.run(
-                [*command, "build", "--pull", "db", "db-bootstrap", "api"],
+                [*command, "build", "--pull", *builds],
                 env=environment,
                 check=True,
             )
@@ -267,11 +328,18 @@ def main() -> int:
             if check_local_files(workspace) != initial:
                 raise ValueError("La relance de l'initialisation a modifié les secrets PostgreSQL")
             subprocess.run(
-                [*command, "up", "--detach", "--wait", "--wait-timeout", "120", "api"],
+                [*command, "up", "--detach", "--wait", "--wait-timeout", "120", target],
                 env=environment,
                 check=True,
             )
-            for arguments in database_verification_steps(namespace):
+            if frontend is None:
+                steps = database_verification_steps(namespace)
+            else:
+                # Aucun compte administratif préconfiguré dans les images.
+                # La valeur naît après les migrations, pour ces deux commandes.
+                environment["CRIN_E2E_ADMIN_PASSWORD"] = secrets.token_urlsafe(32)
+                steps = browser_verification_steps()
+            for arguments in steps:
                 subprocess.run([*command, *arguments], env=environment, check=True)
         except (subprocess.CalledProcessError, OSError, ValueError, KeyboardInterrupt) as error:
             failed = True

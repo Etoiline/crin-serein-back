@@ -7,11 +7,20 @@ vérifications des données peuplées à chaque étape prévue.
 
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 from uuid import UUID
 
 import pytest
+from pydantic import SecretStr
 
-from scripts.verify_ci import check_isolation, copy_sources, database_verification_steps
+from crin_serein.core.config import Settings
+from scripts.verify_ci import (
+    browser_verification_steps,
+    check_isolation,
+    copy_sources,
+    database_verification_steps,
+)
+from tests import e2e_admin
 
 
 def test_copy_sources_excludes_local_secrets(
@@ -74,6 +83,82 @@ def test_check_isolation_rejects_local_resources(
         ci_model["secrets"]["password"]["file"] = str(tmp_path.parent / ".secrets/password")
     with pytest.raises(ValueError):
         check_isolation(ci_model, tmp_path, "crin-serein-ci-test")
+
+
+@pytest.mark.parametrize("hazard", ["host", "egress", "database", "secret", "context", "mail_port"])
+def test_browser_isolation(ci_model: dict[str, Any], tmp_path: Path, hazard: str) -> None:
+    """Interdire les accès à l'hôte et les secrets SQL, même avec la pile web activée."""
+    project = "crin-serein-ci-test"
+    ci_model["networks"]["api"] = {"name": f"{project}_api", "internal": True}
+    services = ci_model["services"]
+    for name in ("web", "mailpit"):
+        services[name] = {"image": f"{project}-{name}:ci", "networks": {"api": None}}
+    services["playwright"] = {
+        "image": f"{project}-playwright:ci",
+        "network_mode": "service:web",
+        "build": {"context": str(tmp_path / "web")},
+    }
+    check_isolation(ci_model, tmp_path, project, e2e=True)
+    if hazard == "host":
+        services["playwright"]["network_mode"] = "host"
+    elif hazard == "egress":
+        ci_model["networks"]["api"]["internal"] = False
+    elif hazard == "database":
+        services["web"]["networks"]["database"] = None
+    elif hazard == "secret":
+        services["playwright"]["secrets"] = [{"source": "password"}]
+    elif hazard == "context":
+        services["web"]["build"] = {"context": str(tmp_path.parent)}
+    else:
+        services["mailpit"]["ports"] = [{"target": 8025, "published": "8026"}]
+    with pytest.raises(ValueError):
+        check_isolation(ci_model, tmp_path, project, e2e=True)
+
+
+def test_browser_steps_keep_password_out_of_command_line() -> None:
+    """Ne pas transmettre le secret en clair à Docker ni lancer de retour de migration."""
+    admin, browser = browser_verification_steps()
+    assert admin == [
+        "exec",
+        "-T",
+        "--env",
+        "CRIN_E2E_ADMIN_PASSWORD",
+        "api",
+        "python",
+        "-m",
+        "tests.e2e_admin",
+    ]
+    assert browser == [
+        "run",
+        "--rm",
+        "--no-deps",
+        "-T",
+        "--env",
+        "CRIN_E2E_ADMIN_PASSWORD",
+        "playwright",
+    ]
+
+
+def test_browser_admin_refuses_development_database(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Un lancement contre la base habituelle doit échouer avant toute connexion SQL."""
+    monkeypatch.setenv("CRIN_E2E_ADMIN_PASSWORD", "fictif")
+    local = settings.model_copy(
+        update={
+            "postgres_host": "db",
+            "postgres_db": "crin_serein",
+            "email_mode": "local",
+            "trusted_proxy_secret": SecretStr("x" * 32),
+        }
+    )
+    with (
+        patch.object(e2e_admin, "Settings", return_value=local),
+        patch.object(e2e_admin, "create_database_engine") as connect,
+        pytest.raises(ValueError, match="pile temporaire"),
+    ):
+        e2e_admin.main()
+    connect.assert_not_called()
 
 
 def test_database_checks_seed_old_schema_and_verify_each_transition() -> None:
